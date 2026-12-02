@@ -70,6 +70,7 @@ async function openFile(file) {
   hover = null;
   view.fit = true;
   showMessage('');
+  $('help').close();
   $('empty').hidden = true;
   canvas.hidden = false;
   resizeCanvas();
@@ -360,6 +361,7 @@ function resizeCanvas() {
   canvas.height = Math.round(stage.clientHeight * devicePixelRatio);
   if (view.fit) fitView();
   else setView(view);
+  updateCoach();   // кнопки могли сдвинуться вместе с окном
 }
 
 /* ---------- Геометрия ---------- */
@@ -591,6 +593,7 @@ function refresh() {
       fitView();
     }
   }
+  updateCoach();
   updateCursor();
   redraw();
 }
@@ -611,6 +614,58 @@ function updateCursor() {
   canvas.style.cursor = cursor;
 }
 
+/* ---------- Обучение ---------- */
+
+// Подсказка под кнопкой рассказывает об инструменте, пока его не попробуют впервые.
+const SEEN_TOOLS_KEY = 'seenTools';
+let seenTools = loadSeenTools();
+let coachTool = '';   // о каком инструменте подсказка сейчас на экране
+
+function loadSeenTools() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(SEEN_TOOLS_KEY)) ?? []);
+  } catch {
+    return new Set();   // хранилище недоступно или в нём мусор
+  }
+}
+
+function saveSeenTools() {
+  try {
+    localStorage.setItem(SEEN_TOOLS_KEY, JSON.stringify([...seenTools]));
+  } catch {
+    // Без хранилища обучение просто повторится в следующий раз.
+  }
+}
+
+function updateCoach() {
+  const coach = $('coach');
+  if (!image || seenTools.has(tool())) {
+    coach.hidden = true;
+    coachTool = '';
+    return;
+  }
+
+  const label = controls.querySelector('[name="tool"]:checked').closest('label');
+  const button = label.getBoundingClientRect();
+  const toolbar = controls.getBoundingClientRect();
+  coach.style.left = `${button.left + button.width / 2 - toolbar.left}px`;
+  coach.style.top = `${button.bottom - toolbar.top + 10}px`;
+  if (coachTool === tool()) return;
+
+  coachTool = tool();
+  coach.textContent = label.dataset.coach;
+  coach.hidden = true;
+  coach.getBoundingClientRect();   // пересчёт разметки перезапускает переход
+  coach.hidden = false;
+}
+
+function finishCoach() {
+  if ($('coach').hidden) return;
+  seenTools.add(tool());
+  saveSeenTools();
+  updateCoach();
+}
+
 /* ---------- События ---------- */
 
 const cursorOf = ({ clientX, clientY }) => ({ clientX, clientY });
@@ -618,6 +673,7 @@ const cursorOf = ({ clientX, clientY }) => ({ clientX, clientY });
 canvas.addEventListener('pointerdown', event => {
   const wantsPan = event.button === 1 || (event.button === 0 && isHandActive());
   if (drag || pan || (event.button !== 0 && !wantsPan)) return;
+  if (event.button === 0 && !spaceHeld) finishCoach();   // инструментом начали пользоваться
   canvas.setPointerCapture(event.pointerId);
   hover = cursorOf(event);
   if (wantsPan) {
@@ -742,6 +798,18 @@ $('clearCrop').addEventListener('click', () => {
   commit(before);
 });
 
+$('coach').addEventListener('click', finishCoach);
+
+for (const button of document.querySelectorAll('.help-open')) {
+  button.addEventListener('click', () => $('help').showModal());
+}
+$('restartCoach').addEventListener('click', () => {
+  seenTools.clear();
+  saveSeenTools();
+  $('help').close();
+  refresh();
+});
+
 $('undo').addEventListener('click', undo);
 $('copy').addEventListener('click', copyPng);
 $('save').addEventListener('click', savePng);
@@ -760,6 +828,14 @@ const zoomKeys = {
 const resetKeys = ['Delete', 'Backspace', 'Escape'];
 
 document.addEventListener('keydown', event => {
+  if ($('help').open) return;   // в справке клавиши работают как обычно, Esc её закрывает
+
+  if (!$('coach').hidden && (event.key === 'Escape' || event.key === 'Enter')) {
+    event.preventDefault();
+    finishCoach();
+    return;
+  }
+
   // Пробел перехватываем только над картинкой, чтобы кнопки по-прежнему нажимались с клавиатуры.
   if (event.code === 'Space' && (hover || spaceHeld)) {
     event.preventDefault();
@@ -777,7 +853,7 @@ document.addEventListener('keydown', event => {
   const hasModifier = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
   if (resetKeys.includes(event.key) && !hasModifier && !event.repeat && image && !drag && !pan) {
     event.preventDefault();
-    location.reload();   // о несохранённых правках спросит beforeunload
+    location.reload();
     return;
   }
 
@@ -826,10 +902,6 @@ document.addEventListener('drop', event => {
   event.preventDefault();
   stage.classList.remove('dragover');
   openFrom(event.dataTransfer, 'Это не картинка.');
-});
-
-window.addEventListener('beforeunload', event => {
-  if (unsaved) event.preventDefault();
 });
 
 new ResizeObserver(resizeCanvas).observe(stage);

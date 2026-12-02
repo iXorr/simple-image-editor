@@ -243,15 +243,189 @@ canvas {
 
 .message.error { background: #a32018; }
 
+/* Тултипы и обучение: маленькие подсказки под кнопками со стрелкой */
+
+.toolbar {
+  position: relative;
+  z-index: 1;   /* иначе подсказки уходят под картинку */
+}
+
+[data-tip] { position: relative; }
+
+[data-tip]::after,
+.coach {
+  z-index: 10;
+  width: max-content;
+  padding: 6px 12px;
+  font: 400 15px/1.35 system-ui, "Segoe UI", sans-serif;
+  white-space: nowrap;
+  color: #fff;
+  border-radius: 8px;
+}
+
+[data-tip]::after {
+  content: attr(data-tip);
+  content: attr(data-tip) / "";   /* не дублировать текст в скринридерах */
+  top: calc(100% + 10px);
+  background: var(--ink);
+}
+
+/* Стрелка. Заходит на подсказку на 1px, иначе между ними просвечивает щель. */
+[data-tip]::before,
+.coach::before {
+  content: "";
+  border: 8px solid transparent;
+  border-top: 0;
+  border-bottom-color: var(--ink);
+}
+
+[data-tip]::before {
+  top: calc(100% + 3px);
+  z-index: 10;
+}
+
+/* translate центрирует, transform анимирует: так они не мешают друг другу. */
+[data-tip]::before,
+[data-tip]::after {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(-6px);
+  transition: opacity .1s, transform .1s, visibility 0s .1s;
+}
+
+/* Крайние кнопки: подсказка не должна вылезать за окно. */
+.row > .button[data-tip]::after {
+  left: 0;
+  translate: none;
+}
+
+.help-open[data-tip]::after {
+  left: auto;
+  right: 0;
+  translate: none;
+}
+
+:is([data-tip]:hover, [data-tip]:focus-visible, [data-tip]:has(:focus-visible))::before,
+:is([data-tip]:hover, [data-tip]:focus-visible, [data-tip]:has(:focus-visible))::after {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  transition: opacity .18s ease-out .4s, transform .18s ease-out .4s, visibility 0s .4s;
+}
+
+/* Подсказка обучения висит на том же месте, поэтому тултипы инструментов на это время убираем. */
+.toolbar:has(> .coach:not([hidden])) [data-coach]::before,
+.toolbar:has(> .coach:not([hidden])) [data-coach]::after { display: none; }
+
+/* left и top задаёт app.js по кнопке инструмента */
+.coach {
+  position: absolute;
+  translate: -50% 0;
+  background: var(--accent);
+  border: 0;
+  box-shadow: 0 4px 14px rgb(0 0 0 / .25);
+  cursor: pointer;
+  transition: opacity .18s ease-out, transform .18s ease-out;
+}
+
+/* Откуда начинается переход, когда подсказка появляется */
+@starting-style {
+  .coach {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+.coach::before {
+  position: absolute;
+  bottom: calc(100% - 1px);
+  left: 50%;
+  translate: -50% 0;
+  border-bottom-color: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coach { transition: none; }
+
+  [data-tip]::before,
+  [data-tip]::after { transform: none; }
+}
+
+/* Справка */
+
+.help {
+  width: min(720px, calc(100% - 32px));
+  max-height: calc(100% - 48px);
+  padding: 24px;
+  line-height: 1.5;
+  color: var(--muted);
+  border: 0;
+  border-radius: 14px;
+  box-shadow: 0 8px 40px rgb(0 0 0 / .3);
+}
+
+.help::backdrop { background: rgb(0 0 0 / .45); }
+
+.help form { float: right; }
+
+.help h1,
+.help h2,
+.help h3 { color: var(--ink); }
+
+.help h1 {
+  margin: 0 0 8px;
+  font-size: 22px;
+  line-height: 1.3;
+}
+
+.help h2 {
+  margin: 24px 0 8px;
+  font-size: 17px;
+}
+
+.help h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.help p { margin: 0; }
+
+.keys {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 8px 20px;
+  margin: 0 0 16px;
+}
+
+.keys dt { color: var(--ink); }
+
+.keys dd { margin: 0; }
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 12px 32px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 /* Заглушка для узких экранов: телефоны, планшеты */
 
 .unsupported { display: none; }
 
 @media (width < 1000px) {
-  body > :not(.unsupported) { display: none !important; }
+  .toolbar,
+  .stage { display: none !important; }
 
   .unsupported {
     display: grid;
+    justify-items: center;
     gap: 12px;
     max-width: 420px;
     margin: auto;
