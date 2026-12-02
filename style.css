@@ -335,7 +335,10 @@ canvas {
   transition: opacity .18s ease-out, transform .18s ease-out;
 }
 
-#zoomHint { pointer-events: none; }
+#zoomHint {
+  text-align: center;
+  pointer-events: none;
+}
 
 /* Откуда начинается переход, когда подсказка появляется */
 @starting-style {
