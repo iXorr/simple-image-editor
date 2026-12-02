@@ -756,6 +756,8 @@ const zoomKeys = {
   Digit0: fitView, Numpad0: fitView,
 };
 
+const resetKeys = ['Delete', 'Backspace', 'Escape'];
+
 document.addEventListener('keydown', event => {
   // Пробел перехватываем только над картинкой, чтобы кнопки по-прежнему нажимались с клавиатуры.
   if (event.code === 'Space' && (hover || spaceHeld)) {
@@ -768,6 +770,13 @@ document.addEventListener('keydown', event => {
     event.preventDefault();
     controls.elements.tool.value = lastTool;
     refresh();
+    return;
+  }
+
+  const hasModifier = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
+  if (resetKeys.includes(event.key) && !hasModifier && !event.repeat && image && !drag && !pan) {
+    event.preventDefault();
+    location.reload();   // о несохранённых правках спросит beforeunload
     return;
   }
 
