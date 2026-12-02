@@ -38,6 +38,15 @@
   </script>
 
   <link rel="icon" href="favicon.png" type="image/png" sizes="512x512">
+  <script>
+    // Тема выбирается до загрузки стилей, чтобы страница не мигала светлым.
+    {
+      let theme = null;
+      try { theme = localStorage.getItem('theme'); } catch { /* хранилище недоступно */ }
+      theme ??= matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = theme;
+    }
+  </script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -91,6 +100,10 @@
         <button type="button" id="undo" class="button" data-tip="Ctrl+Z">Отменить</button>
         <button type="button" id="copy" class="button" data-tip="Ctrl+C">Копировать</button>
         <button type="button" id="save" class="button primary" data-tip="Сохранить в файл">Скачать PNG</button>
+        <button type="button" id="theme" class="button icon-button">
+          <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
         <button type="button" class="button help-open" aria-label="Справка" data-tip="Справка">?</button>
       </div>
     </div>

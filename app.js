@@ -217,14 +217,14 @@ function paintGuides() {
   const shown = visibleFrame();
 
   ctx.lineWidth = px;
-  ctx.strokeStyle = 'rgb(0 0 0 / 25%)';
+  ctx.strokeStyle = themeColor('--photo-edge');
   ctx.strokeRect(shown.x - px / 2, shown.y - px / 2, shown.w + px, shown.h + px);
 
   if (tool() === 'crop') {
     const crop = currentCrop();
 
     // Пока рамку настраивают, всё за ней бледнеет. С другим инструментом оно скрыто совсем.
-    ctx.fillStyle = 'rgb(227 230 233 / 80%)';
+    ctx.fillStyle = themeColor('--veil');
     ctx.beginPath();
     ctx.rect(shown.x, shown.y, shown.w, shown.h);
     ctx.rect(crop.x, crop.y, crop.w, crop.h);
@@ -640,6 +640,31 @@ function updateCursor() {
   canvas.style.cursor = cursor;
 }
 
+/* ---------- Тема ---------- */
+
+// Начальную тему ставит скрипт в <head>, здесь только переключение.
+const root = document.documentElement;
+const isDarkTheme = () => root.dataset.theme === 'dark';
+const themeColor = name => getComputedStyle(root).getPropertyValue(name).trim();
+
+function toggleTheme() {
+  root.dataset.theme = isDarkTheme() ? 'light' : 'dark';
+  try {
+    localStorage.setItem('theme', root.dataset.theme);
+  } catch {
+    // Без хранилища выбор действует до перезагрузки.
+  }
+  updateThemeButton();
+  redraw();   // рамка фото и фон за «Рамкой» тоже зависят от темы
+}
+
+function updateThemeButton() {
+  const label = isDarkTheme() ? 'Светлая тема' : 'Тёмная тема';
+  $('theme').dataset.tip = label;
+  $('theme').setAttribute('aria-label', label);
+  document.querySelector('meta[name="theme-color"]').content = themeColor('--panel');
+}
+
 /* ---------- Обучение ---------- */
 
 // Подсказка под кнопкой рассказывает об инструменте, пока его не попробуют впервые.
@@ -842,6 +867,7 @@ for (const button of document.querySelectorAll('.help-open')) {
   button.addEventListener('click', () => $('help').showModal());
 }
 
+$('theme').addEventListener('click', toggleTheme);
 $('undo').addEventListener('click', undo);
 $('copy').addEventListener('click', copyPng);
 $('save').addEventListener('click', savePng);
@@ -947,4 +973,5 @@ document.addEventListener('drop', event => {
 });
 
 new ResizeObserver(resizeCanvas).observe(stage);
+updateThemeButton();
 refresh();
