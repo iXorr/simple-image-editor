@@ -34,6 +34,8 @@ let hover = null;         // { clientX, clientY } курсора над холс
 // scale - экранных пикселей на пиксель фото; x, y - левый верхний угол фото внутри stage.
 // fit: вид вписан в окно и подстраивается под его размер.
 let view = { scale: 1, x: 0, y: 0, fit: true };
+let shownFrame = '';      // какая часть фото сейчас на экране: при её смене вид вписываем заново
+let lastTool = 'focus';   // куда вернуться из «Рамки» по Enter
 
 function emptyState() {
   return { area: null, strokes: [], crop: null };
@@ -210,21 +212,22 @@ function paintStroke(target, { points, size, color, erase }) {
 // Рамки и кружок ластика: видны только на экране, в файл не попадают.
 function paintGuides() {
   const px = screenPixel();
+  const shown = visibleFrame();
 
   ctx.lineWidth = px;
   ctx.strokeStyle = 'rgb(0 0 0 / 25%)';
-  ctx.strokeRect(-px / 2, -px / 2, image.naturalWidth + px, image.naturalHeight + px);
+  ctx.strokeRect(shown.x - px / 2, shown.y - px / 2, shown.w + px, shown.h + px);
 
-  const crop = currentCrop();
-  if (state.crop) {
-    // Всё за рамкой бледнеет: в итоговое изображение оно не войдёт.
+  if (tool() === 'crop') {
+    const crop = currentCrop();
+
+    // Пока рамку настраивают, всё за ней бледнеет. С другим инструментом оно скрыто совсем.
     ctx.fillStyle = 'rgb(227 230 233 / 80%)';
     ctx.beginPath();
-    ctx.rect(0, 0, image.naturalWidth, image.naturalHeight);
+    ctx.rect(shown.x, shown.y, shown.w, shown.h);
     ctx.rect(crop.x, crop.y, crop.w, crop.h);
     ctx.fill('evenodd');
-  }
-  if (tool() === 'crop') {
+
     ctx.lineWidth = 2 * px;
     ctx.strokeStyle = '#1f5fd6';
     ctx.strokeRect(crop.x, crop.y, crop.w, crop.h);
@@ -282,23 +285,36 @@ function redraw() {
     const dpr = devicePixelRatio;
     const scale = view.scale * dpr;
     ctx.setTransform(scale, 0, 0, scale, Math.round(view.x * dpr), Math.round(view.y * dpr));
+
+    const shown = visibleFrame();
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(shown.x, shown.y, shown.w, shown.h);
+    ctx.clip();
     paint(ctx);
+    ctx.restore();
     paintGuides();
   });
 }
 
 /* ---------- Масштаб и положение вида ---------- */
 
-const fitScale = () => Math.max(0.01, Math.min(
-  (stage.clientWidth - STAGE_PADDING * 2) / image.naturalWidth,
-  (stage.clientHeight - STAGE_PADDING * 2) / image.naturalHeight,
-  1));
+function fitScale() {
+  const { w, h } = visibleFrame();
+  return Math.max(0.01, Math.min(
+    (stage.clientWidth - STAGE_PADDING * 2) / w,
+    (stage.clientHeight - STAGE_PADDING * 2) / h,
+    1));
+}
 
 function setView({ scale, x, y, fit = false }) {
+  const shown = visibleFrame();
+  const left = shown.x * scale;
+  const top = shown.y * scale;
   view = {
     scale,
-    x: placeAxis(x, image.naturalWidth * scale, stage.clientWidth),
-    y: placeAxis(y, image.naturalHeight * scale, stage.clientHeight),
+    x: placeAxis(x + left, shown.w * scale, stage.clientWidth) - left,
+    y: placeAxis(y + top, shown.h * scale, stage.clientHeight) - top,
     fit,
   };
   $('zoomLevel').textContent = `${Math.round(scale * 100)}%`;
@@ -306,7 +322,7 @@ function setView({ scale, x, y, fit = false }) {
   redraw();
 }
 
-// Если фото помещается, оно по центру; если нет, его нельзя утащить за край окна.
+// Если видимая часть помещается, она по центру; если нет, её нельзя утащить за край окна.
 function placeAxis(offset, size, available) {
   if (size <= available - STAGE_PADDING * 2) return (available - size) / 2;
   return clamp(offset, available - size - STAGE_PADDING, STAGE_PADDING);
@@ -347,8 +363,8 @@ const tool = () => controls.elements.tool.value;
 // Сколько пикселей фото приходится на один экранный пиксель.
 const screenPixel = () => 1 / view.scale;
 
-// Ползунки заданы в экранных пикселях вписанного фото.
-// От зума толщина не зависит, чтобы линии на одной картинке были одинаковыми.
+// Ползунки заданы в экранных пикселях вписанной в окно картинки.
+// От зума толщина не зависит, чтобы линии были одинаковыми.
 const brushSize = name => controls.elements[name].value / fitScale();
 
 function toImagePoint(event) {
@@ -359,10 +375,10 @@ function toImagePoint(event) {
   };
 }
 
-const clampToImage = p => ({
-  x: clamp(p.x, 0, image.naturalWidth),
-  y: clamp(p.y, 0, image.naturalHeight),
-});
+function clampToFrame(p) {
+  const { x, y, w, h } = visibleFrame();
+  return { x: clamp(p.x, x, x + w), y: clamp(p.y, y, y + h) };
+}
 
 function boxBetween(a, b) {
   return {
@@ -373,8 +389,11 @@ function boxBetween(a, b) {
   };
 }
 
-const currentCrop = () =>
-  state.crop ?? { x: 0, y: 0, w: image.naturalWidth, h: image.naturalHeight };
+const fullFrame = () => ({ x: 0, y: 0, w: image.naturalWidth, h: image.naturalHeight });
+const currentCrop = () => state.crop ?? fullFrame();
+
+// Часть фото на экране: «Рамке» нужно всё фото, остальным инструментам только итоговое изображение.
+const visibleFrame = () => tool() === 'crop' ? fullFrame() : currentCrop();
 
 const isBoxTool = () => tool() === 'focus' || tool() === 'crop';
 
@@ -406,12 +425,14 @@ function handles({ x, y, w, h }) {
 const handleAt = (box, p) => box
   && handles(box).find(({ point }) => distance(point, p) <= HANDLE_SIZE * 1.2 * screenPixel());
 
-// Рамку во всё фото двигать некуда, поэтому внутри неё рисуем новую.
+const contains = (box, p) =>
+  p.x >= box.x && p.x <= box.x + box.w && p.y >= box.y && p.y <= box.y + box.h;
+
+// Если рамка накрыла всё видимое, то внутри неё рисуем новую, а не двигаем эту.
 function canMove(box, p) {
-  return box
-    && (box.w < image.naturalWidth || box.h < image.naturalHeight)
-    && p.x >= box.x && p.x <= box.x + box.w
-    && p.y >= box.y && p.y <= box.y + box.h;
+  if (!box || !contains(box, p)) return false;
+  const { x, y, w, h } = visibleFrame();
+  return !(contains(box, { x, y }) && contains(box, { x: x + w, y: y + h }));
 }
 
 /* ---------- Инструменты ---------- */
@@ -445,7 +466,7 @@ function startEraser(start, before) {
 // Правка готовой рамки: тянем за ручку или двигаем целиком. null - попали мимо.
 function editBox(start, box) {
   const handle = handleAt(box, start);
-  if (handle) return p => handle.resize(clampToImage(p));
+  if (handle) return p => handle.resize(clampToFrame(p));
   if (!canMove(box, start)) return null;
   return p => ({
     x: clamp(box.x + p.x - start.x, 0, image.naturalWidth - box.w),
@@ -456,8 +477,8 @@ function editBox(start, box) {
 }
 
 function drawBox(start) {
-  const from = clampToImage(start);
-  return p => boxBetween(from, clampToImage(p));
+  const from = clampToFrame(start);
+  return p => boxBetween(from, clampToFrame(p));
 }
 
 function startFocus(start, before) {
@@ -481,17 +502,18 @@ function snapToPixels({ x, y, w, h }) {
 
 const tools = { focus: startFocus, crop: startCrop, pen: startPen, eraser: startEraser };
 
-function touchesImage({ points, size }) {
+function isVisible({ points, size }) {
+  const { x, y, w, h } = visibleFrame();
   const xs = points.map(p => p.x);
   const ys = points.map(p => p.y);
   const r = size / 2;
-  return Math.max(...xs) > -r && Math.min(...xs) < image.naturalWidth + r
-    && Math.max(...ys) > -r && Math.min(...ys) < image.naturalHeight + r;
+  return Math.max(...xs) > x - r && Math.min(...xs) < x + w + r
+    && Math.max(...ys) > y - r && Math.min(...ys) < y + h + r;
 }
 
 // Случайный клик не должен менять рамки, а линия мимо фото попадать в историю.
 function isAccidental(start, end) {
-  if (!isBoxTool()) return !touchesImage(state.strokes.at(-1) ?? state.area.holes.at(-1));
+  if (!isBoxTool()) return !isVisible(state.strokes.at(-1) ?? state.area.holes.at(-1));
   const box = activeBox();
   const min = MIN_DRAG * screenPixel();
   return distance(start, end) < min || box.w < min || box.h < min;
@@ -520,6 +542,14 @@ function refresh() {
   }
   $('clearArea').disabled = !state.area;
   $('clearCrop').disabled = !state.crop;
+  if (tool() !== 'crop') lastTool = tool();
+  if (image) {
+    const frameKey = JSON.stringify(visibleFrame());
+    if (frameKey !== shownFrame) {
+      shownFrame = frameKey;
+      fitView();
+    }
+  }
   updateCursor();
   redraw();
 }
@@ -670,6 +700,13 @@ document.addEventListener('keydown', event => {
   if (event.code === 'Space' && (hover || spaceHeld)) {
     event.preventDefault();
     if (!spaceHeld) setSpaceHeld(true);
+    return;
+  }
+
+  if (event.key === 'Enter' && tool() === 'crop' && image && !drag) {
+    event.preventDefault();
+    controls.elements.tool.value = lastTool;
+    refresh();
     return;
   }
 
