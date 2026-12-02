@@ -317,20 +317,25 @@ canvas {
   transition: opacity .18s ease-out .4s, transform .18s ease-out .4s, visibility 0s .4s;
 }
 
-/* Подсказка обучения висит на том же месте, поэтому тултипы инструментов на это время убираем. */
-.toolbar:has(> .coach:not([hidden])) [data-coach]::before,
-.toolbar:has(> .coach:not([hidden])) [data-coach]::after { display: none; }
+/* Эти подсказки висят на месте тултипов соседних кнопок, поэтому тултипы на это время убираем. */
+.toolbar:has(> #coach:not([hidden])) [data-coach]::before,
+.toolbar:has(> #coach:not([hidden])) [data-coach]::after,
+.toolbar:has(> #zoomHint:not([hidden])) [role="group"] [data-tip]::before,
+.toolbar:has(> #zoomHint:not([hidden])) [role="group"] [data-tip]::after { display: none; }
 
 /* left и top задаёт app.js по кнопке инструмента */
 .coach {
   position: absolute;
   translate: -50% 0;
+  white-space: pre;   /* переносы строк из data-coach */
   background: var(--accent);
   border: 0;
   box-shadow: 0 4px 14px rgb(0 0 0 / .25);
   cursor: pointer;
   transition: opacity .18s ease-out, transform .18s ease-out;
 }
+
+#zoomHint { pointer-events: none; }
 
 /* Откуда начинается переход, когда подсказка появляется */
 @starting-style {
@@ -372,6 +377,34 @@ canvas {
 
 .help form { float: right; }
 
+.help-close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: -6px -6px 0 8px;
+  padding: 0;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.help-close:hover {
+  color: var(--ink);
+  background: #eceff1;
+}
+
+.help-close svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
 .help h1,
 .help h2,
 .help h3 { color: var(--ink); }
@@ -398,8 +431,16 @@ canvas {
   display: grid;
   grid-template-columns: auto 1fr;
   align-items: center;
-  gap: 8px 20px;
-  margin: 0 0 16px;
+  gap: 6px 20px;
+  /* У текста под буквами есть запас высоты строки, у рамок клавиш его нет.
+     Поэтому отступы тут больше, чем у h2: на глаз промежутки получаются одинаковыми. */
+  margin: 12px 0 30px;
+}
+
+/* inline-block: рамка клавиши учитывается в высоте строки и не вылезает за неё. */
+.keys kbd {
+  display: inline-block;
+  line-height: 1.2;
 }
 
 .keys dt { color: var(--ink); }

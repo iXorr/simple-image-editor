@@ -568,6 +568,32 @@ function commit(before) {
   refresh();
 }
 
+// Сброс всего, что сделано инструментом. Если сбрасывать нечего, возвращается то же состояние.
+const toolResets = {
+  focus: s => s.area ? { ...s, area: null } : s,
+  crop: s => s.crop ? { ...s, crop: null } : s,
+  pen: s => s.strokes.length ? { ...s, strokes: [] } : s,
+  eraser: s => s.area?.holes.length || s.strokes.some(stroke => stroke.erase)
+    ? {
+        ...s,
+        area: s.area && { ...s.area, holes: [] },
+        strokes: s.strokes.filter(stroke => !stroke.erase),
+      }
+    : s,
+};
+
+function resetTool(name) {
+  const before = state;
+  state = toolResets[name](before);
+  if (state !== before) commit(before);
+}
+
+function cancelDrag() {
+  state = drag.before;
+  drag = null;
+  refresh();
+}
+
 function undo() {
   if (drag || !history.length) return;
   state = history.pop();
@@ -637,6 +663,27 @@ function saveSeenTools() {
   }
 }
 
+function placeUnder(hint, button) {
+  const box = button.getBoundingClientRect();
+  const toolbar = controls.getBoundingClientRect();
+  hint.style.left = `${box.left + box.width / 2 - toolbar.left}px`;
+  hint.style.top = `${box.bottom - toolbar.top + 10}px`;
+}
+
+// Колесо без Ctrl ничего не меняет, если у инструмента нет кисти: подсказываем, как масштабировать.
+let zoomHintTimer = 0;
+function showZoomHint() {
+  placeUnder($('zoomHint'), $('zoomLevel'));
+  $('zoomHint').hidden = false;
+  clearTimeout(zoomHintTimer);
+  zoomHintTimer = setTimeout(hideZoomHint, 2500);
+}
+
+function hideZoomHint() {
+  clearTimeout(zoomHintTimer);
+  $('zoomHint').hidden = true;
+}
+
 function updateCoach() {
   const coach = $('coach');
   if (!image || seenTools.has(tool())) {
@@ -646,10 +693,7 @@ function updateCoach() {
   }
 
   const label = controls.querySelector('[name="tool"]:checked').closest('label');
-  const button = label.getBoundingClientRect();
-  const toolbar = controls.getBoundingClientRect();
-  coach.style.left = `${button.left + button.width / 2 - toolbar.left}px`;
-  coach.style.top = `${button.bottom - toolbar.top + 10}px`;
+  placeUnder(coach, label);
   if (coachTool === tool()) return;
 
   coachTool = tool();
@@ -726,10 +770,7 @@ canvas.addEventListener('pointerup', event => {
 });
 
 canvas.addEventListener('pointercancel', event => {
-  if (drag?.pointerId !== event.pointerId) return;
-  state = drag.before;
-  drag = null;
-  refresh();
+  if (drag?.pointerId === event.pointerId) cancelDrag();
 });
 
 canvas.addEventListener('pointerleave', () => {
@@ -759,7 +800,11 @@ canvas.addEventListener('wheel', event => {
   const delta = event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 33 : 1);
 
   if (!event.ctrlKey) {
-    if (!brushInput() || drag) return;
+    if (drag || !delta) return;
+    if (!brushInput()) {
+      showZoomHint();
+      return;
+    }
     // Копим мелкие шаги тачпада, иначе размер улетает за одно движение.
     brushScroll += delta;
     if (Math.abs(brushScroll) < 30) return;
@@ -768,6 +813,7 @@ canvas.addEventListener('wheel', event => {
     return;
   }
 
+  hideZoomHint();
   const speed = Math.abs(delta) < 50 ? 0.01 : 0.002;
   const box = canvas.getBoundingClientRect();
   hover = cursorOf(event);
@@ -786,29 +832,15 @@ $('file').addEventListener('change', event => {
   event.target.value = '';   // чтобы тот же файл можно было выбрать повторно
 });
 
-$('clearArea').addEventListener('click', () => {
-  const before = state;
-  state = { ...state, area: null };
-  commit(before);
-});
+$('clearArea').addEventListener('click', () => resetTool('focus'));
 
-$('clearCrop').addEventListener('click', () => {
-  const before = state;
-  state = { ...state, crop: null };
-  commit(before);
-});
+$('clearCrop').addEventListener('click', () => resetTool('crop'));
 
 $('coach').addEventListener('click', finishCoach);
 
 for (const button of document.querySelectorAll('.help-open')) {
   button.addEventListener('click', () => $('help').showModal());
 }
-$('restartCoach').addEventListener('click', () => {
-  seenTools.clear();
-  saveSeenTools();
-  $('help').close();
-  refresh();
-});
 
 $('undo').addEventListener('click', undo);
 $('copy').addEventListener('click', copyPng);
@@ -825,14 +857,14 @@ const zoomKeys = {
   Digit0: fitView, Numpad0: fitView,
 };
 
-const resetKeys = ['Delete', 'Backspace', 'Escape'];
+const resetKeys = ['Delete', 'Backspace'];
 
 document.addEventListener('keydown', event => {
   if ($('help').open) return;   // в справке клавиши работают как обычно, Esc её закрывает
 
   if (!$('coach').hidden && (event.key === 'Escape' || event.key === 'Enter')) {
     event.preventDefault();
-    finishCoach();
+    if (!event.repeat) finishCoach();
     return;
   }
 
@@ -843,14 +875,24 @@ document.addEventListener('keydown', event => {
     return;
   }
 
-  if (event.key === 'Enter' && tool() === 'crop' && image && !drag) {
+  // Enter: «Рамка» возвращает к прежнему инструменту, «Акцент» переходит к ручке.
+  if (event.key === 'Enter' && isBoxTool() && image && !drag) {
     event.preventDefault();
-    controls.elements.tool.value = lastTool;
+    if (event.repeat) return;   // иначе зажатый Enter проскочит сразу несколько инструментов
+    controls.elements.tool.value = tool() === 'crop' ? lastTool : 'pen';
     refresh();
     return;
   }
 
   const hasModifier = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
+  if (event.key === 'Escape' && !hasModifier && !event.repeat && image && !pan) {
+    event.preventDefault();
+    if (drag) cancelDrag();
+    else if (tool() === 'hand') fitView();
+    else resetTool(tool());
+    return;
+  }
+
   if (resetKeys.includes(event.key) && !hasModifier && !event.repeat && image && !drag && !pan) {
     event.preventDefault();
     location.reload();
