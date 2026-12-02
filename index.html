@@ -38,6 +38,7 @@
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "RUB" },
     "featureList": [
       "Вставка изображения через Ctrl+V",
+      "Создание пустого холста",
       "Затемнение вокруг выбранной области",
       "Рисование ручкой и ластик",
       "Добавление текста на изображение",
@@ -68,10 +69,13 @@
 
   <form id="controls" class="toolbar" autocomplete="off">
     <div class="row">
-      <label class="button" data-tip="Быстрее через Ctrl+V">
-        <input type="file" id="file" accept="image/*" class="hidden-input">
-        Открыть файл
-      </label>
+      <div class="files">
+        <label class="button" data-tip="Быстрее через Ctrl+V">
+          <input type="file" id="file" accept="image/*" class="hidden-input">
+          Открыть файл
+        </label>
+        <button type="button" id="blank" class="button" data-tip="Белый холст 1000 × 750">Создать холст</button>
+      </div>
 
       <div class="segmented" role="radiogroup" aria-label="Инструмент">
         <label data-tip="Затемнить фон"
@@ -149,7 +153,8 @@
 
       <div class="options" data-for="eraser" hidden>
         <label class="field" data-tip="Колесо мыши">Размер <input type="range" name="eraserSize" min="5" max="150" value="30"></label>
-        <label class="field" data-tip="Без галочки: линии и текст"><input type="checkbox" name="eraseDim"> Стирать и затемнение</label>
+        <label class="field" data-tip="Линии стираются всегда"><input type="checkbox" name="eraseDim"> Стирать затемнение</label>
+        <label class="field" data-tip="Линии стираются всегда"><input type="checkbox" name="eraseText"> Стирать текст</label>
       </div>
 
       <div class="options" data-for="crop" hidden>
@@ -162,7 +167,7 @@
         <button type="button" id="zoomOut" class="button" data-tip="Ctrl и колесо вниз" aria-label="Отдалить">−</button>
         <button type="button" id="zoomLevel" class="button zoom-level" data-tip="Показать в 100%">100%</button>
         <button type="button" id="zoomIn" class="button" data-tip="Ctrl и колесо вверх" aria-label="Приблизить">+</button>
-        <button type="button" id="zoomFit" class="button" data-tip="Ctrl+0">Вписать</button>
+        <button type="button" id="zoomFit" class="button" data-tip="Ctrl+0">Масштабировать на всю высоту</button>
       </div>
     </div>
 
@@ -198,7 +203,7 @@
       <dt><kbd>Ctrl</kbd> + <kbd>Z</kbd></dt><dd>отменить действие</dd>
       <dt>Колесо</dt><dd>размер ручки, текста или ластика</dd>
       <dt><kbd>Ctrl</kbd> + колесо</dt><dd>приблизить или отдалить</dd>
-      <dt><kbd>Ctrl</kbd> + <kbd>0</kbd></dt><dd>вписать в окно</dd>
+      <dt><kbd>Ctrl</kbd> + <kbd>0</kbd></dt><dd>масштабировать на всю высоту</dd>
       <dt><kbd>Пробел</kbd></dt><dd>зажать и двигать картинку</dd>
       <dt><kbd>Enter</kbd></dt><dd>применить обрезку, акцент или текст</dd>
       <dt><kbd>Esc</kbd></dt><dd>сбросить действие инструмента</dd>
@@ -208,9 +213,9 @@
     <h2>Что умеет редактор</h2>
     <ul class="cards">
       <li><h3>Акцент</h3><p>Затемняет всё вокруг выбранной области, чтобы взгляд сразу падал на главное.</p></li>
-      <li><h3>Ручка, текст и ластик</h3><p>Пометки и надписи любого цвета и размера. Ластик убирает их, а само изображение не трогает.</p></li>
+      <li><h3>Ручка, текст и ластик</h3><p>Пометки и надписи любого цвета и размера. Ластик убирает линии, а по желанию ещё текст и затемнение. Само изображение он не трогает.</p></li>
       <li><h3>Обрезка</h3><p>Оставляет от скриншота или фотографии только нужную часть.</p></li>
-      <li><h3>Вставил и скопировал</h3><p>Картинка попадает в редактор по Ctrl+V и копируется обратно по Ctrl+C. Можно скачать её в PNG.</p></li>
+      <li><h3>Вставил и скопировал</h3><p>Картинка попадает в редактор по Ctrl+V и копируется обратно по Ctrl+C. Можно скачать её в PNG или начать с пустого холста.</p></li>
     </ul>
   </dialog>
 

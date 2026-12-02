@@ -83,6 +83,11 @@ body {
   margin-left: auto;
 }
 
+.files {
+  display: flex;
+  gap: 8px;
+}
+
 .button {
   display: inline-flex;
   align-items: center;
@@ -368,7 +373,7 @@ canvas {
 }
 
 /* Крайние кнопки: подсказка не должна вылезать за окно. */
-.row > .button[data-tip]::after {
+.files > label[data-tip]::after {
   left: 0;
   translate: none;
 }
@@ -531,10 +536,19 @@ canvas {
   list-style: none;
 }
 
-/* Пока окно неширокое, инструменты без иконок: иначе кнопки справа уходят на вторую строку */
-@media (width < 1150px) {
+/* Пока окно неширокое, панель плотнее и без иконок: иначе кнопки справа уходят на вторую строку */
+@media (width < 1300px) {
+  .row { column-gap: 8px; }
+  .button:not(.icon-button) { padding: 0 10px; }
   [aria-label="Инструмент"] svg { display: none; }
-  [aria-label="Инструмент"] label { padding: 0 10px; }
+  [aria-label="Инструмент"] label { padding: 0 8px; }
+}
+
+@media (width < 1140px) {
+  .button:not(.icon-button) { padding: 0 8px; }
+  [aria-label="Инструмент"] label { padding: 0 7px; }
+  .field input[type="range"] { width: 90px; }
+  [data-for="focus"] > span { display: none; }   /* «Enter дальше» есть и в справке */
 }
 
 /* Заглушка для узких экранов: телефоны, планшеты */

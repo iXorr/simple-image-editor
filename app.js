@@ -17,13 +17,14 @@ const EDGE_GRIP = 8;      // экранные пиксели: насколько
 const MIN_DRAG = 5;       // экранные пиксели: область меньше считаем случайным кликом
 const MAX_ZOOM = 16;
 const ZOOM_STEP = 1.25;
+const BLANK_SIZE = { width: 1000, height: 750 };
 const TEXT_LINE = 1.25;   // высота строки в долях размера шрифта
 const TEXT_GRIP = 6;      // экранные пиксели между текстом и рамкой его области
 
 // Все координаты хранятся в пикселях исходного фото, поэтому экспорт идёт в полном размере.
 // state не мутируется: каждое действие создаёт новый объект, а старый уходит в history.
 //   area    - { x, y, w, h, holes }, holes: следы ластика в затемнении
-//   strokes - следы ручки и ластика { points, size, color, erase }
+//   strokes - следы ручки и ластика { points, size, color, erase, erasesText }
 //             и надписи { text, lines, x, y, w, h, size, color } в порядке рисования;
 //             lines - text, разбитый на строки по ширине области
 //   crop    - { x, y, w, h } рамка итогового изображения; null - всё фото
@@ -86,6 +87,16 @@ async function openFile(file) {
   if (!view.fit) view.scale = clamp(view.scale, minScale(), MAX_ZOOM);
   resizeCanvas();
   refresh();
+}
+
+// Пустой холст - это обычная белая картинка, дальше с ней всё работает как с открытым файлом.
+async function openBlank() {
+  const blank = Object.assign(document.createElement('canvas'), BLANK_SIZE);
+  const blankCtx = blank.getContext('2d');
+  blankCtx.fillStyle = '#fff';
+  blankCtx.fillRect(0, 0, blank.width, blank.height);
+  const blob = await new Promise(resolve => blank.toBlob(resolve, 'image/png'));
+  await openFile(new File([blob], 'холст.png', { type: 'image/png' }));
 }
 
 function openFrom(dataTransfer, emptyMessage) {
@@ -165,12 +176,32 @@ function paint(target) {
     });
   }
 
-  if (state.strokes.length) {
-    paintLayer(target, drawing => {
-      for (const mark of state.strokes) (isText(mark) ? paintText : paintStroke)(drawing, mark);
-    });
-  }
+  paintMarks(target, state.strokes);
   target.restore();
+}
+
+// Ластик может не трогать надписи, поэтому линии и надписи лежат на разных слоях.
+// Новый слой начинается там, где одни сменяют другие: так сохраняется порядок рисования.
+function paintMarks(target, marks) {
+  let start = marks.findIndex(mark => !mark.erase);
+  while (start !== -1) {
+    const ofText = isText(marks[start]);
+    const next = marks.findIndex((mark, i) => i > start && !mark.erase && isText(mark) !== ofText);
+    const end = next === -1 ? marks.length : next;
+
+    paintLayer(target, drawing => {
+      marks.forEach((mark, i) => {
+        if (i < start) return;
+        if (mark.erase) {
+          // Поздние следы ластика действуют и на этот слой.
+          if (!ofText || mark.erasesText) paintStroke(drawing, mark);
+        } else if (i < end) {
+          (ofText ? paintText : paintStroke)(drawing, mark);
+        }
+      });
+    });
+    start = next;
+  }
 }
 
 function paintLayer(target, draw) {
@@ -545,17 +576,20 @@ function startPen(start, before) {
 }
 
 function startEraser(start, before) {
-  const stroke = { points: [], size: brushSize('eraserSize'), color: '#000', erase: true };
   const { area, strokes } = before;
+  const erasesText = controls.elements.eraseText.checked;
   const erasesDim = area && controls.elements.eraseDim.checked;
-  if (!strokes.length && !erasesDim) return () => before;   // стирать нечего
+  const erasesMarks = strokes.some(mark => !mark.erase && (erasesText || !isText(mark)));
+  if (!erasesMarks && !erasesDim) return () => before;   // стирать нечего
+
+  const stroke = { points: [], size: brushSize('eraserSize'), color: '#000', erase: true, erasesText };
 
   return p => {
     stroke.points.push(p);
     return {
       ...before,
       area: erasesDim ? { ...area, holes: [...area.holes, stroke] } : area,
-      strokes: strokes.length ? [...strokes, stroke] : strokes,
+      strokes: erasesMarks ? [...strokes, stroke] : strokes,
     };
   };
 }
@@ -658,8 +692,11 @@ function isVisible({ points, size }) {
 }
 
 // Случайный клик не должен менять рамки, а линия мимо фото попадать в историю.
-function isAccidental(start, end) {
-  if (isPaintTool()) return !isVisible(state.strokes.at(-1) ?? state.area.holes.at(-1));
+function isAccidental(before, start, end) {
+  if (isPaintTool()) {
+    const onlyDim = state.strokes === before.strokes;   // ластик тронул одно затемнение
+    return !isVisible(onlyDim ? state.area.holes.at(-1) : state.strokes.at(-1));
+  }
   const min = MIN_DRAG * screenPixel();
   if (distance(start, end) < min) return true;
   if (tool() === 'text') {
@@ -796,8 +833,8 @@ function textAt(p) {
 // Иначе клик по пустому месту открывал бы полностью стёртый текст.
 function isErased(text, index) {
   const lines = lineBoxes(text);
-  return state.strokes.slice(index + 1).some(({ erase, points, size }) =>
-    erase && lines.some(line =>
+  return state.strokes.slice(index + 1).some(({ erasesText, points, size }) =>
+    erasesText && lines.some(line =>
       points.some((p, i) => segmentCrosses(grow(line, size / 2), points[i - 1] ?? p, p))));
 }
 
@@ -944,7 +981,7 @@ function deleteTextUnderCursor() {
 // Инструмент и его параметры переживают перезагрузку. Имена совпадают с name полей формы.
 const SETTINGS_KEY = 'settings';
 const settingNames = [
-  'tool', 'shape', 'dim', 'penColor', 'penSize', 'textColor', 'textSize', 'eraserSize', 'eraseDim',
+  'tool', 'shape', 'dim', 'penColor', 'penSize', 'textColor', 'textSize', 'eraserSize', 'eraseDim', 'eraseText',
 ];
 
 function loadSettings() {
@@ -1143,7 +1180,7 @@ canvas.addEventListener('pointerup', event => {
   if (drag?.pointerId !== event.pointerId) return;
   const { before, start } = drag;
   drag = null;
-  if (state !== before && !isAccidental(start, toImagePoint(event))) {
+  if (state !== before && !isAccidental(before, start, toImagePoint(event))) {
     const drawn = state.strokes.at(-1);
     if (tool() === 'text' && !drawn.text) {
       state = before;   // новая область попадёт в историю вместе с текстом
@@ -1242,6 +1279,8 @@ $('file').addEventListener('change', event => {
   if (file) openFile(file);
   event.target.value = '';   // чтобы тот же файл можно было выбрать повторно
 });
+
+$('blank').addEventListener('click', openBlank);
 
 $('clearArea').addEventListener('click', () => resetTool('focus'));
 
