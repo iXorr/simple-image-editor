@@ -1,0 +1,243 @@
+:root {
+  color-scheme: light;
+  --ink: #1d2126;
+  --muted: #5f6872;
+  --line: #cfd4d9;
+  --panel: #ffffff;
+  --stage: #e3e6e9;
+  --accent: #1f5fd6;
+}
+
+* { box-sizing: border-box; }
+
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  font: 14px/1.4 system-ui, "Segoe UI", sans-serif;
+  color: var(--ink);
+  background: var(--stage);
+}
+
+/* Панель инструментов */
+
+.toolbar {
+  display: grid;
+  gap: 8px;
+  padding: 10px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+}
+
+.row,
+.options,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+/* Фиксированная высота, чтобы фото не прыгало при смене инструмента. */
+.row { min-height: 36px; }
+
+.actions {
+  gap: 8px;
+  margin-left: auto;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 14px;
+  font: inherit;
+  color: inherit;
+  white-space: nowrap;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.button:hover { background: #f2f4f6; }
+
+.button.primary {
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.button.primary:hover { background: #194fb4; }
+
+.button:disabled {
+  opacity: .45;
+  pointer-events: none;
+}
+
+.segmented {
+  display: inline-flex;
+  padding: 3px;
+  background: #eceff1;
+  border-radius: 9px;
+}
+
+.segmented label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.segmented label:hover { color: var(--ink); }
+
+.segmented label:has(:checked) {
+  color: var(--ink);
+  background: var(--panel);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .18);
+}
+
+.segmented svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.segmented input,
+.hidden-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+
+.field input[type="range"] {
+  width: 110px;
+  accent-color: var(--accent);
+}
+
+.output-size {
+  min-width: 132px;
+  font-variant-numeric: tabular-nums;
+}
+
+.zoom-level {
+  justify-content: center;
+  min-width: 72px;
+  font-variant-numeric: tabular-nums;
+}
+
+.field input[type="color"] {
+  width: 40px;
+  height: 30px;
+  padding: 2px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.field input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+kbd {
+  padding: 2px 8px;
+  font: inherit;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-bottom-width: 3px;
+  border-radius: 6px;
+}
+
+:focus-visible,
+label:has(:focus-visible):not(.field) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Рабочая область */
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.empty {
+  display: grid;
+  gap: 12px;
+  width: min(560px, calc(100% - 32px));
+  padding: 56px 24px;
+  text-align: center;
+  color: var(--muted);
+  border: 2px dashed #a9b1b9;
+  border-radius: 14px;
+  cursor: pointer;
+}
+
+.empty strong {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.empty:hover,
+.stage.dragover .empty {
+  border-color: var(--accent);
+  background: rgb(255 255 255 / .5);
+}
+
+.stage.dragover {
+  box-shadow: inset 0 0 0 3px var(--accent);
+}
+
+.message {
+  position: absolute;
+  bottom: 16px;
+  margin: 0;
+  max-width: calc(100% - 32px);
+  padding: 10px 16px;
+  color: #fff;
+  background: var(--ink);
+  border-radius: 8px;
+}
+
+.message.error { background: #a32018; }

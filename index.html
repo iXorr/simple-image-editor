@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Акцент на фото</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <form id="controls" class="toolbar" autocomplete="off">
+    <div class="row">
+      <label class="button">
+        <input type="file" id="file" accept="image/*" class="hidden-input">
+        Открыть файл
+      </label>
+
+      <div class="segmented" role="radiogroup" aria-label="Инструмент">
+        <label>
+          <input type="radio" name="tool" value="focus" checked>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/><circle cx="10" cy="10" r="2.5"/></svg>
+          Акцент
+        </label>
+        <label>
+          <input type="radio" name="tool" value="pen">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 17 1-4L14 3l3 3L7 16l-4 1ZM12 5l3 3"/></svg>
+          Ручка
+        </label>
+        <label>
+          <input type="radio" name="tool" value="eraser">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 12 8-8 6 6-7 7H7l-4-5ZM7 8l6 6"/></svg>
+          Ластик
+        </label>
+      </div>
+
+      <div class="actions">
+        <label class="field">Размер результата <input type="range" name="outputScale" min="10" max="200" step="5" value="100"></label>
+        <output id="outputSize" class="output-size">100%</output>
+        <button type="button" id="undo" class="button" title="Ctrl+Z">Отменить</button>
+        <button type="button" id="copy" class="button" title="Ctrl+C">Копировать</button>
+        <button type="button" id="save" class="button primary">Скачать PNG</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="options" data-for="focus">
+        <div class="segmented" role="radiogroup" aria-label="Форма области">
+          <label><input type="radio" name="shape" value="rect" checked>Прямоугольник</label>
+          <label><input type="radio" name="shape" value="ellipse">Овал</label>
+        </div>
+        <label class="field">Затемнение <input type="range" name="dim" min="10" max="95" value="60"></label>
+        <button type="button" id="clearArea" class="button">Убрать затемнение</button>
+      </div>
+
+      <div class="options" data-for="pen" hidden>
+        <label class="field">Цвет <input type="color" name="penColor" value="#ff3b30"></label>
+        <label class="field">Толщина <input type="range" name="penSize" min="1" max="40" value="5"></label>
+      </div>
+
+      <div class="options" data-for="eraser" hidden>
+        <label class="field">Размер <input type="range" name="eraserSize" min="5" max="150" value="30"></label>
+        <label class="field"><input type="checkbox" name="eraseDim" checked> Стирать и затемнение</label>
+      </div>
+
+      <div class="actions" role="group" aria-label="Масштаб просмотра">
+        <button type="button" id="zoomOut" class="button" title="Отдалить: колесо вниз или Ctrl и −" aria-label="Отдалить">−</button>
+        <button type="button" id="zoomLevel" class="button zoom-level" title="Показать в 100%">100%</button>
+        <button type="button" id="zoomIn" class="button" title="Приблизить: колесо вверх или Ctrl и +" aria-label="Приблизить">+</button>
+        <button type="button" id="zoomFit" class="button" title="Вписать в окно: Ctrl+0">Вписать</button>
+      </div>
+    </div>
+  </form>
+
+  <main id="stage" class="stage">
+    <label id="empty" class="empty" for="file">
+      <strong>Нажмите <kbd>Ctrl</kbd> + <kbd>V</kbd>, чтобы вставить картинку</strong>
+      <span>Ещё можно перетащить файл сюда или кликнуть и выбрать его</span>
+    </label>
+    <canvas id="canvas" hidden></canvas>
+    <p id="message" class="message" role="alert" hidden></p>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
