@@ -20,6 +20,7 @@ const ZOOM_STEP = 1.25;
 // state не мутируется: каждое действие создаёт новый объект, а старый уходит в history.
 //   area    - { x, y, w, h, holes }, holes: следы ластика в затемнении
 //   strokes - следы ручки и ластика в порядке рисования
+//   crop    - { x, y, w, h } рамка итогового изображения; null - всё фото
 let image = null;
 let fileName = '';
 let state = emptyState();
@@ -35,7 +36,7 @@ let hover = null;         // { clientX, clientY } курсора над холс
 let view = { scale: 1, x: 0, y: 0, fit: true };
 
 function emptyState() {
-  return { area: null, strokes: [] };
+  return { area: null, strokes: [], crop: null };
 }
 
 /* ---------- Загрузка и сохранение ---------- */
@@ -65,7 +66,6 @@ async function openFile(file) {
   pan = null;
   hover = null;
   view.fit = true;
-  controls.elements.outputScale.value = 100;
   showMessage('');
   $('empty').hidden = true;
   canvas.hidden = false;
@@ -79,19 +79,13 @@ function openFrom(dataTransfer, emptyMessage) {
   else showMessage(emptyMessage, true);
 }
 
-function outputSize() {
-  const scale = controls.elements.outputScale.value / 100;
-  return {
-    width: Math.max(1, Math.round(image.naturalWidth * scale)),
-    height: Math.max(1, Math.round(image.naturalHeight * scale)),
-  };
-}
-
 function renderPng() {
+  const { x, y, w, h } = currentCrop();
   const output = document.createElement('canvas');
-  Object.assign(output, outputSize());
+  output.width = w;
+  output.height = h;
   const target = output.getContext('2d');
-  target.scale(output.width / image.naturalWidth, output.height / image.naturalHeight);
+  target.translate(-x, -y);
   paint(target);
   return new Promise((resolve, reject) => output.toBlob(
     blob => blob ? resolve(blob) : reject(new Error('toBlob failed')), 'image/png'));
@@ -131,7 +125,7 @@ function showMessage(text, isError = false) {
 
 /* ---------- Отрисовка ---------- */
 
-// Рисует итоговую картинку и на экран, и в файл.
+// Рисует фото со всеми правками и на экран, и в файл.
 // Масштаб и сдвиг задаёт вызывающий через transform у target.
 function paint(target) {
   const w = image.naturalWidth;
@@ -213,13 +207,30 @@ function paintStroke(target, { points, size, color, erase }) {
   target.restore();
 }
 
-// Рамка области и кружок ластика: видны только на экране, в файл не попадают.
+// Рамки и кружок ластика: видны только на экране, в файл не попадают.
 function paintGuides() {
   const px = screenPixel();
 
   ctx.lineWidth = px;
   ctx.strokeStyle = 'rgb(0 0 0 / 25%)';
   ctx.strokeRect(-px / 2, -px / 2, image.naturalWidth + px, image.naturalHeight + px);
+
+  const crop = currentCrop();
+  if (state.crop) {
+    // Всё за рамкой бледнеет: в итоговое изображение оно не войдёт.
+    ctx.fillStyle = 'rgb(227 230 233 / 80%)';
+    ctx.beginPath();
+    ctx.rect(0, 0, image.naturalWidth, image.naturalHeight);
+    ctx.rect(crop.x, crop.y, crop.w, crop.h);
+    ctx.fill('evenodd');
+  }
+  if (tool() === 'crop') {
+    ctx.lineWidth = 2 * px;
+    ctx.strokeStyle = '#1f5fd6';
+    ctx.strokeRect(crop.x, crop.y, crop.w, crop.h);
+    paintHandles(crop);
+    $('cropSize').textContent = `${crop.w} × ${crop.h}`;
+  }
 
   if (tool() === 'focus' && state.area) {
     ctx.lineWidth = 1.5 * px;
@@ -229,16 +240,7 @@ function paintGuides() {
     addAreaPath(ctx, state.area);
     ctx.stroke();
     ctx.setLineDash([]);
-
-    const side = HANDLE_SIZE * px;
-    ctx.fillStyle = '#fff';
-    ctx.strokeStyle = '#1f5fd6';
-    for (const { point } of corners(state.area)) {
-      ctx.beginPath();
-      ctx.rect(point.x - side / 2, point.y - side / 2, side, side);
-      ctx.fill();
-      ctx.stroke();
-    }
+    paintHandles(state.area);
   }
 
   if (tool() === 'eraser' && hover && !pan && !spaceHeld) {
@@ -251,6 +253,20 @@ function paintGuides() {
       ctx.arc(x, y, Math.max(radius - offset, 0), 0, Math.PI * 2);
       ctx.stroke();
     }
+  }
+}
+
+function paintHandles(box) {
+  const px = screenPixel();
+  const side = HANDLE_SIZE * px;
+  ctx.lineWidth = 1.5 * px;
+  ctx.fillStyle = '#fff';
+  ctx.strokeStyle = '#1f5fd6';
+  for (const { point } of handles(box)) {
+    ctx.beginPath();
+    ctx.rect(point.x - side / 2, point.y - side / 2, side, side);
+    ctx.fill();
+    ctx.stroke();
   }
 }
 
@@ -348,35 +364,54 @@ const clampToImage = p => ({
   y: clamp(p.y, 0, image.naturalHeight),
 });
 
-function areaBetween(a, b, holes) {
+function boxBetween(a, b) {
   return {
     x: Math.min(a.x, b.x),
     y: Math.min(a.y, b.y),
     w: Math.abs(a.x - b.x),
     h: Math.abs(a.y - b.y),
-    holes,
   };
 }
 
-function corners({ x, y, w, h }) {
-  const topLeft = { x, y };
-  const topRight = { x: x + w, y };
-  const bottomLeft = { x, y: y + h };
-  const bottomRight = { x: x + w, y: y + h };
+const currentCrop = () =>
+  state.crop ?? { x: 0, y: 0, w: image.naturalWidth, h: image.naturalHeight };
+
+const isBoxTool = () => tool() === 'focus' || tool() === 'crop';
+
+// Рамка, которую правит текущий инструмент.
+function activeBox() {
+  if (tool() === 'crop') return currentCrop();
+  return tool() === 'focus' ? state.area : null;
+}
+
+// Восемь ручек: углы тянут обе стороны, середины сторон только одну.
+function handles({ x, y, w, h }) {
+  const right = x + w;
+  const bottom = y + h;
+  const midX = x + w / 2;
+  const midY = y + h / 2;
+  const handle = (px, py, cursor, resize) => ({ point: { x: px, y: py }, cursor, resize });
   return [
-    { point: topLeft, opposite: bottomRight, cursor: 'nwse-resize' },
-    { point: topRight, opposite: bottomLeft, cursor: 'nesw-resize' },
-    { point: bottomLeft, opposite: topRight, cursor: 'nesw-resize' },
-    { point: bottomRight, opposite: topLeft, cursor: 'nwse-resize' },
+    handle(x, y, 'nwse-resize', p => boxBetween({ x: right, y: bottom }, p)),
+    handle(right, y, 'nesw-resize', p => boxBetween({ x, y: bottom }, p)),
+    handle(x, bottom, 'nesw-resize', p => boxBetween({ x: right, y }, p)),
+    handle(right, bottom, 'nwse-resize', p => boxBetween({ x, y }, p)),
+    handle(midX, y, 'ns-resize', p => boxBetween({ x, y: bottom }, { x: right, y: p.y })),
+    handle(midX, bottom, 'ns-resize', p => boxBetween({ x, y }, { x: right, y: p.y })),
+    handle(x, midY, 'ew-resize', p => boxBetween({ x: right, y }, { x: p.x, y: bottom })),
+    handle(right, midY, 'ew-resize', p => boxBetween({ x, y }, { x: p.x, y: bottom })),
   ];
 }
 
-const cornerAt = p => state.area
-  && corners(state.area).find(c => distance(c.point, p) <= HANDLE_SIZE * 1.2 * screenPixel());
+const handleAt = (box, p) => box
+  && handles(box).find(({ point }) => distance(point, p) <= HANDLE_SIZE * 1.2 * screenPixel());
 
-function isInsideArea(p) {
-  const a = state.area;
-  return a && p.x >= a.x && p.x <= a.x + a.w && p.y >= a.y && p.y <= a.y + a.h;
+// Рамку во всё фото двигать некуда, поэтому внутри неё рисуем новую.
+function canMove(box, p) {
+  return box
+    && (box.w < image.naturalWidth || box.h < image.naturalHeight)
+    && p.x >= box.x && p.x <= box.x + box.w
+    && p.y >= box.y && p.y <= box.y + box.h;
 }
 
 /* ---------- Инструменты ---------- */
@@ -400,36 +435,51 @@ function startEraser(start, before) {
   return p => {
     stroke.points.push(p);
     return {
+      ...before,
       area: erasesDim ? { ...area, holes: [...area.holes, stroke] } : area,
       strokes: strokes.length ? [...strokes, stroke] : strokes,
     };
   };
 }
 
-function startFocus(start, before) {
-  const { area } = before;
-
-  const corner = cornerAt(start);
-  if (corner) {
-    return p => ({ ...before, area: areaBetween(corner.opposite, clampToImage(p), area.holes) });
-  }
-
-  if (isInsideArea(start)) {
-    return p => ({
-      ...before,
-      area: {
-        ...area,
-        x: clamp(area.x + p.x - start.x, 0, image.naturalWidth - area.w),
-        y: clamp(area.y + p.y - start.y, 0, image.naturalHeight - area.h),
-      },
-    });
-  }
-
-  const from = clampToImage(start);
-  return p => ({ ...before, area: areaBetween(from, clampToImage(p), []) });
+// Правка готовой рамки: тянем за ручку или двигаем целиком. null - попали мимо.
+function editBox(start, box) {
+  const handle = handleAt(box, start);
+  if (handle) return p => handle.resize(clampToImage(p));
+  if (!canMove(box, start)) return null;
+  return p => ({
+    x: clamp(box.x + p.x - start.x, 0, image.naturalWidth - box.w),
+    y: clamp(box.y + p.y - start.y, 0, image.naturalHeight - box.h),
+    w: box.w,
+    h: box.h,
+  });
 }
 
-const tools = { focus: startFocus, pen: startPen, eraser: startEraser };
+function drawBox(start) {
+  const from = clampToImage(start);
+  return p => boxBetween(from, clampToImage(p));
+}
+
+function startFocus(start, before) {
+  const edit = editBox(start, before.area);
+  const update = edit ?? drawBox(start);
+  const holes = edit ? before.area.holes : [];
+  return p => ({ ...before, area: { ...update(p), holes } });
+}
+
+function startCrop(start, before) {
+  const update = editBox(start, currentCrop()) ?? drawBox(start);
+  return p => ({ ...before, crop: snapToPixels(update(p)) });
+}
+
+// Без округления края итогового изображения получались бы полупрозрачными.
+function snapToPixels({ x, y, w, h }) {
+  const left = Math.round(x);
+  const top = Math.round(y);
+  return { x: left, y: top, w: Math.round(x + w) - left, h: Math.round(y + h) - top };
+}
+
+const tools = { focus: startFocus, crop: startCrop, pen: startPen, eraser: startEraser };
 
 function touchesImage({ points, size }) {
   const xs = points.map(p => p.x);
@@ -439,14 +489,12 @@ function touchesImage({ points, size }) {
     && Math.max(...ys) > -r && Math.min(...ys) < image.naturalHeight + r;
 }
 
-// Случайный клик «Акцентом» не должен затемнять всё фото,
-// а линия мимо фото не должна попадать в историю.
+// Случайный клик не должен менять рамки, а линия мимо фото попадать в историю.
 function isAccidental(start, end) {
-  if (tool() !== 'focus') {
-    return !touchesImage(state.strokes.at(-1) ?? state.area.holes.at(-1));
-  }
+  if (!isBoxTool()) return !touchesImage(state.strokes.at(-1) ?? state.area.holes.at(-1));
+  const box = activeBox();
   const min = MIN_DRAG * screenPixel();
-  return distance(start, end) < min || state.area.w < min || state.area.h < min;
+  return distance(start, end) < min || box.w < min || box.h < min;
 }
 
 function commit(before) {
@@ -471,11 +519,7 @@ function refresh() {
     $(id).disabled = !image;
   }
   $('clearArea').disabled = !state.area;
-  controls.elements.outputScale.disabled = !image;
-  if (image) {
-    const { width, height } = outputSize();
-    $('outputSize').textContent = `${controls.elements.outputScale.value}% · ${width} × ${height}`;
-  }
+  $('clearCrop').disabled = !state.crop;
   updateCursor();
   redraw();
 }
@@ -488,9 +532,10 @@ function updateCursor() {
     cursor = 'grab';
   } else if (tool() === 'eraser') {
     cursor = 'none';
-  } else if (tool() === 'focus' && hover) {
+  } else if (image && hover) {
     const p = toImagePoint(hover);
-    cursor = cornerAt(p)?.cursor ?? (isInsideArea(p) ? 'move' : 'crosshair');
+    const box = activeBox();
+    cursor = handleAt(box, p)?.cursor ?? (canMove(box, p) ? 'move' : 'crosshair');
   }
   canvas.style.cursor = cursor;
 }
@@ -513,7 +558,7 @@ canvas.addEventListener('pointerdown', event => {
 
   const start = toImagePoint(event);
   drag = { pointerId: event.pointerId, before: state, start, update: tools[tool()](start, state) };
-  if (tool() !== 'focus') state = drag.update(start);
+  if (!isBoxTool()) state = drag.update(start);   // одиночный клик ручкой ставит точку
   redraw();
 });
 
@@ -596,6 +641,12 @@ $('file').addEventListener('change', event => {
 $('clearArea').addEventListener('click', () => {
   const before = state;
   state = { ...state, area: null };
+  commit(before);
+});
+
+$('clearCrop').addEventListener('click', () => {
+  const before = state;
+  state = { ...state, crop: null };
   commit(before);
 });
 

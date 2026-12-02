@@ -30,11 +30,14 @@
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 12 8-8 6 6-7 7H7l-4-5ZM7 8l6 6"/></svg>
           Ластик
         </label>
+        <label>
+          <input type="radio" name="tool" value="crop">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 2v12h12M2 6h12v12"/></svg>
+          Рамка
+        </label>
       </div>
 
       <div class="actions">
-        <label class="field">Размер результата <input type="range" name="outputScale" min="10" max="200" step="5" value="100"></label>
-        <output id="outputSize" class="output-size">100%</output>
         <button type="button" id="undo" class="button" title="Ctrl+Z">Отменить</button>
         <button type="button" id="copy" class="button" title="Ctrl+C">Копировать</button>
         <button type="button" id="save" class="button primary">Скачать PNG</button>
@@ -59,6 +62,11 @@
       <div class="options" data-for="eraser" hidden>
         <label class="field">Размер <input type="range" name="eraserSize" min="5" max="150" value="30"></label>
         <label class="field"><input type="checkbox" name="eraseDim" checked> Стирать и затемнение</label>
+      </div>
+
+      <div class="options" data-for="crop" hidden>
+        <span class="field">Итоговое изображение <output id="cropSize" class="crop-size"></output></span>
+        <button type="button" id="clearCrop" class="button">Сбросить рамку</button>
       </div>
 
       <div class="actions" role="group" aria-label="Масштаб просмотра">

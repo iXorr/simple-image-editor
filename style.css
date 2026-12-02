@@ -139,8 +139,9 @@ body {
   accent-color: var(--accent);
 }
 
-.output-size {
-  min-width: 132px;
+.crop-size {
+  min-width: 96px;
+  color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
 
