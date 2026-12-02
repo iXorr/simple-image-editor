@@ -6,6 +6,7 @@ const controls = $('controls');
 const stage = $('stage');
 const canvas = $('canvas');
 const ctx = canvas.getContext('2d');
+const editor = $('textEditor');
 
 // Промежуточный слой: ластик вырезает дырки в нём, а не в самом фото.
 const layer = document.createElement('canvas');
@@ -16,11 +17,15 @@ const EDGE_GRIP = 8;      // экранные пиксели: насколько
 const MIN_DRAG = 5;       // экранные пиксели: область меньше считаем случайным кликом
 const MAX_ZOOM = 16;
 const ZOOM_STEP = 1.25;
+const TEXT_LINE = 1.25;   // высота строки в долях размера шрифта
+const TEXT_GRIP = 6;      // экранные пиксели между текстом и рамкой его области
 
 // Все координаты хранятся в пикселях исходного фото, поэтому экспорт идёт в полном размере.
 // state не мутируется: каждое действие создаёт новый объект, а старый уходит в history.
 //   area    - { x, y, w, h, holes }, holes: следы ластика в затемнении
-//   strokes - следы ручки и ластика в порядке рисования
+//   strokes - следы ручки и ластика { points, size, color, erase }
+//             и надписи { text, lines, x, y, w, h, size, color } в порядке рисования;
+//             lines - text, разбитый на строки по ширине области
 //   crop    - { x, y, w, h } рамка итогового изображения; null - всё фото
 let image = null;
 let fileName = '';
@@ -29,6 +34,7 @@ let history = [];
 let unsaved = false;
 let drag = null;          // { pointerId, before, start, update } во время рисования
 let pan = null;           // { pointerId, clientX, clientY } во время перемещения по картинке
+let typing = null;        // { before, original, item } пока надпись набирают в textarea
 let spaceHeld = false;
 let hover = null;         // { clientX, clientY } курсора над холстом
 
@@ -36,7 +42,7 @@ let hover = null;         // { clientX, clientY } курсора над холс
 // fit: вид вписан в окно и подстраивается под его размер.
 let view = { scale: 1, x: 0, y: 0, fit: true };
 let shownFrame = '';      // какая часть фото сейчас на экране: при её смене вид вписываем заново
-let lastTool = 'focus';   // куда вернуться из «Рамки» по Enter
+let lastTool = 'focus';   // куда вернуться из «Обрезки» по Enter
 
 function emptyState() {
   return { area: null, strokes: [], crop: null };
@@ -45,6 +51,7 @@ function emptyState() {
 /* ---------- Загрузка и сохранение ---------- */
 
 async function openFile(file) {
+  finishText();
   if (unsaved && !confirm('Открыть новую картинку? Несохранённые правки пропадут.')) return;
 
   const url = URL.createObjectURL(file);
@@ -60,6 +67,7 @@ async function openFile(file) {
     URL.revokeObjectURL(url);
   }
 
+  closeEditor();
   image = next;
   fileName = file.name.replace(/\.[^.]+$/, '') || 'image';
   state = emptyState();
@@ -87,6 +95,7 @@ function openFrom(dataTransfer, emptyMessage) {
 }
 
 function renderPng() {
+  finishText();
   const { x, y, w, h } = currentCrop();
   const output = document.createElement('canvas');
   output.width = w;
@@ -158,7 +167,7 @@ function paint(target) {
 
   if (state.strokes.length) {
     paintLayer(target, drawing => {
-      for (const stroke of state.strokes) paintStroke(drawing, stroke);
+      for (const mark of state.strokes) (isText(mark) ? paintText : paintStroke)(drawing, mark);
     });
   }
   target.restore();
@@ -214,6 +223,25 @@ function paintStroke(target, { points, size, color, erase }) {
   target.restore();
 }
 
+// Строки стоят так же, как в textarea: буквы по центру строки высотой size * TEXT_LINE.
+function paintText(target, { lines, x, y, size, color }) {
+  target.save();
+  setFont(target, size);
+  target.fillStyle = color;
+  const { fontBoundingBoxAscent: ascent, fontBoundingBoxDescent: descent } = target.measureText('x');
+  const lineHeight = size * TEXT_LINE;
+  const baseline = y + (lineHeight + ascent - descent) / 2;
+  lines.forEach((line, i) => target.fillText(line, x, baseline + i * lineHeight));
+  target.restore();
+}
+
+const fontOf = size => `600 ${size}px system-ui, "Segoe UI", sans-serif`;
+
+function setFont(target, size) {
+  target.font = fontOf(size);
+  target.textRendering = 'geometricPrecision';   // иначе ширина букв зависит от масштаба
+}
+
 // Рамки и кружок кисти: видны только на экране, в файл не попадают.
 function paintGuides() {
   const px = screenPixel();
@@ -257,7 +285,22 @@ function paintGuides() {
     paintHandles(state.area);
   }
 
-  if (brushInput() && hover && !pan && !spaceHeld) {
+  if (tool() === 'text' && (typing || !(pan || spaceHeld))) {
+    const text = activeText();
+    if (text) {
+      const box = textFrame(text);
+      for (const [color, dash] of [['#fff', []], ['#1f5fd6', [5 * px, 4 * px]]]) {
+        ctx.lineWidth = 1.5 * px;
+        ctx.strokeStyle = color;
+        ctx.setLineDash(dash);
+        ctx.strokeRect(box.x, box.y, box.w, box.h);
+      }
+      ctx.setLineDash([]);
+      paintHandles(box);
+    }
+  }
+
+  if (isPaintTool() && hover && !pan && !spaceHeld) {
     const { x, y } = toImagePoint(hover);
     const radius = brushSize(brushInput().name) / 2;
     for (const [color, offset] of [['#000', 0], ['#fff', 1.5 * px]]) {
@@ -305,6 +348,7 @@ function redraw() {
     paint(ctx);
     ctx.restore();
     paintGuides();
+    if (typing) placeEditor();
   });
 }
 
@@ -410,17 +454,22 @@ function boxBetween(a, b) {
 const fullFrame = () => ({ x: 0, y: 0, w: image.naturalWidth, h: image.naturalHeight });
 const currentCrop = () => state.crop ?? fullFrame();
 
-// Часть фото на экране: «Рамке» нужно всё фото, остальным инструментам только итоговое изображение.
+// Часть фото на экране: «Обрезке» нужно всё фото, остальным инструментам только итоговое изображение.
 const visibleFrame = () => tool() === 'crop' ? fullFrame() : currentCrop();
 
-// Ползунок размера у ручки и ластика; у остальных инструментов его нет.
-const brushInputs = { pen: controls.elements.penSize, eraser: controls.elements.eraserSize };
+// Ползунок размера, который крутит колесо; у остальных инструментов его нет.
+const brushInputs = {
+  pen: controls.elements.penSize,
+  text: controls.elements.textSize,
+  eraser: controls.elements.eraserSize,
+};
 const brushInput = () => brushInputs[tool()];
 
 // Пробел временно включает «Руку» поверх любого инструмента.
 const isHandActive = () => spaceHeld || tool() === 'hand';
 
 const isBoxTool = () => tool() === 'focus' || tool() === 'crop';
+const isPaintTool = () => tool() === 'pen' || tool() === 'eraser';
 
 // Рамка, которую правит текущий инструмент.
 function activeBox() {
@@ -474,6 +523,8 @@ function handleAt(box, p) {
 const contains = (box, p) =>
   p.x >= box.x && p.x <= box.x + box.w && p.y >= box.y && p.y <= box.y + box.h;
 
+const grow = ({ x, y, w, h }, by) => ({ x: x - by, y: y - by, w: w + by * 2, h: h + by * 2 });
+
 // Если рамка накрыла всё видимое, то внутри неё рисуем новую, а не двигаем эту.
 function canMove(box, p) {
   if (!box || !contains(box, p)) return false;
@@ -509,15 +560,52 @@ function startEraser(start, before) {
   };
 }
 
+function startText(start, before) {
+  if (typing) {   // сюда попадают только с ручки открытой области
+    const resize = resizeText(start, typing.item);
+    return p => {
+      typing.item = resize(p);
+      return before;
+    };
+  }
+
+  const text = textAt(start);
+  if (!text) {
+    const draw = drawBox(start);
+    const style = { text: '', size: brushSize('textSize'), color: controls.elements.textColor.value };
+    return p => ({ ...before, strokes: [...before.strokes, layoutText({ ...style, ...insideFrame(draw(p)) })] });
+  }
+
+  // Надпись уходит наверх стопки, иначе её съели бы старые следы ластика на новом месте.
+  const others = before.strokes.filter(mark => mark !== text);
+  const change = resizeText(start, text) ?? moveText(start, text);
+  return p => ({ ...before, strokes: [...others, change(p)] });
+}
+
+function moveText(start, text) {
+  return p => {
+    const { x, y } = clampToFrame(p);   // чтобы надпись нельзя было потерять за краем
+    return { ...text, x: text.x + x - start.x, y: text.y + y - start.y };
+  };
+}
+
+// null - попали мимо ручек.
+function resizeText(start, text) {
+  const handle = handleAt(textFrame(text), start);
+  if (!handle) return null;
+  const resize = resizeBox(start, handle);
+  // Боковые ручки не трогают высоту: она могла вырасти под текст, а после расширения снова не нужна.
+  const keepsHeight = handle.cursor === 'ew-resize';
+  return p => {
+    const area = insideFrame(resize(p));
+    return layoutText({ ...text, ...area, h: keepsHeight ? text.h : area.h });
+  };
+}
+
 // Правка готовой рамки: тянем за ручку или двигаем целиком. null - попали мимо.
 function editBox(start, box) {
   const handle = handleAt(box, start);
-  if (handle) {
-    // Сохраняем отступ курсора от границы, чтобы она не прыгала в момент захвата.
-    const dx = handle.point.x - start.x;
-    const dy = handle.point.y - start.y;
-    return p => handle.resize(clampToFrame({ x: p.x + dx, y: p.y + dy }));
-  }
+  if (handle) return resizeBox(start, handle);
   if (!canMove(box, start)) return null;
   return p => ({
     x: clamp(box.x + p.x - start.x, 0, image.naturalWidth - box.w),
@@ -525,6 +613,13 @@ function editBox(start, box) {
     w: box.w,
     h: box.h,
   });
+}
+
+function resizeBox(start, handle) {
+  // Сохраняем отступ курсора от границы, чтобы она не прыгала в момент захвата.
+  const dx = handle.point.x - start.x;
+  const dy = handle.point.y - start.y;
+  return p => handle.resize(clampToFrame({ x: p.x + dx, y: p.y + dy }));
 }
 
 function drawBox(start) {
@@ -551,7 +646,7 @@ function snapToPixels({ x, y, w, h }) {
   return { x: left, y: top, w: Math.round(x + w) - left, h: Math.round(y + h) - top };
 }
 
-const tools = { focus: startFocus, crop: startCrop, pen: startPen, eraser: startEraser };
+const tools = { focus: startFocus, crop: startCrop, pen: startPen, text: startText, eraser: startEraser };
 
 function isVisible({ points, size }) {
   const { x, y, w, h } = visibleFrame();
@@ -564,10 +659,15 @@ function isVisible({ points, size }) {
 
 // Случайный клик не должен менять рамки, а линия мимо фото попадать в историю.
 function isAccidental(start, end) {
-  if (!isBoxTool()) return !isVisible(state.strokes.at(-1) ?? state.area.holes.at(-1));
-  const box = activeBox();
+  if (isPaintTool()) return !isVisible(state.strokes.at(-1) ?? state.area.holes.at(-1));
   const min = MIN_DRAG * screenPixel();
-  return distance(start, end) < min || box.w < min || box.h < min;
+  if (distance(start, end) < min) return true;
+  if (tool() === 'text') {
+    const { text, w, size } = state.strokes.at(-1);
+    return !text && w <= size;   // в новой области не поместится и буква
+  }
+  const box = activeBox();
+  return box.w < min || box.h < min;
 }
 
 function commit(before) {
@@ -576,18 +676,24 @@ function commit(before) {
   refresh();
 }
 
+// Если выбрасывать нечего, возвращается то же состояние.
+function filterMarks(s, keep) {
+  const strokes = s.strokes.filter(keep);
+  if (strokes.length === s.strokes.length) return s;
+  // Без линий и надписей следам ластика стирать нечего.
+  return { ...s, strokes: strokes.some(mark => !mark.erase) ? strokes : [] };
+}
+
 // Сброс всего, что сделано инструментом. Если сбрасывать нечего, возвращается то же состояние.
 const toolResets = {
   focus: s => s.area ? { ...s, area: null } : s,
   crop: s => s.crop ? { ...s, crop: null } : s,
-  pen: s => s.strokes.length ? { ...s, strokes: [] } : s,
-  eraser: s => s.area?.holes.length || s.strokes.some(stroke => stroke.erase)
-    ? {
-        ...s,
-        area: s.area && { ...s.area, holes: [] },
-        strokes: s.strokes.filter(stroke => !stroke.erase),
-      }
-    : s,
+  pen: s => filterMarks(s, mark => mark.erase || isText(mark)),
+  text: s => filterMarks(s, mark => !isText(mark)),
+  eraser: s => {
+    const next = filterMarks(s, mark => !mark.erase);
+    return s.area?.holes.length ? { ...next, area: { ...s.area, holes: [] } } : next;
+  },
 };
 
 function resetTool(name) {
@@ -603,6 +709,10 @@ function cancelDrag() {
 }
 
 function undo() {
+  if (typing) {
+    cancelText();
+    return;
+  }
   if (drag || !history.length) return;
   state = history.pop();
   unsaved = history.length > 0;
@@ -641,6 +751,13 @@ function updateCursor() {
     cursor = 'grab';
   } else if (tool() === 'eraser') {
     cursor = 'none';
+  } else if (tool() === 'text') {
+    if (image && hover) {
+      const p = toImagePoint(hover);
+      const open = typing && handleAt(textFrame(typing.item), p);
+      const text = textAt(p);
+      cursor = (open || (text && handleAt(textFrame(text), p)))?.cursor ?? (text ? 'move' : 'crosshair');
+    }
   } else if (image && hover) {
     const p = toImagePoint(hover);
     const box = activeBox();
@@ -649,11 +766,186 @@ function updateCursor() {
   canvas.style.cursor = cursor;
 }
 
+/* ---------- Надписи ---------- */
+
+const isText = mark => 'text' in mark;
+
+// Область растёт вниз, если текст в неё не поместился.
+const textBox = ({ lines, x, y, w, h, size }) => ({ x, y, w, h: Math.max(h, lines.length * size * TEXT_LINE) });
+
+// Рамка стоит снаружи текста, чтобы её ручки не оказались под textarea.
+const textFrame = text => grow(textBox(text), TEXT_GRIP * screenPixel());
+const insideFrame = box => grow(box, -TEXT_GRIP * screenPixel());
+
+// Надпись, вокруг которой сейчас рамка: набираемая, перетаскиваемая или под курсором.
+function activeText() {
+  if (typing) return typing.item;
+  if (drag && state !== drag.before) return state.strokes.at(-1);
+  return hover && textAt(toImagePoint(hover));
+}
+
+// Верхняя надпись под точкой, которую можно править или двигать.
+function textAt(p) {
+  if (!contains(visibleFrame(), p)) return undefined;
+  const grip = EDGE_GRIP * screenPixel();
+  return state.strokes.findLast((mark, i) =>
+    isText(mark) && contains(grow(textFrame(mark), grip), p) && !isErased(mark, i));
+}
+
+// Надпись, по буквам которой прошёлся ластик, становится обычным рисунком.
+// Иначе клик по пустому месту открывал бы полностью стёртый текст.
+function isErased(text, index) {
+  const lines = lineBoxes(text);
+  return state.strokes.slice(index + 1).some(({ erase, points, size }) =>
+    erase && lines.some(line =>
+      points.some((p, i) => segmentCrosses(grow(line, size / 2), points[i - 1] ?? p, p))));
+}
+
+function lineBoxes({ lines, x, y, size }) {
+  const h = size * TEXT_LINE;
+  ctx.save();
+  setFont(ctx, size);
+  const boxes = lines.map((line, i) => ({ x, y: y + i * h, w: ctx.measureText(line).width, h }));
+  ctx.restore();
+  return boxes;
+}
+
+// Разбивает текст на строки. Переносы считает сам браузер в невидимом двойнике textarea:
+// свой алгоритм расходился бы с ним на дефисах, тире и длинных словах.
+function layoutText(item) {
+  const next = { ...item, w: Math.max(item.w, item.size) };
+  if (!stage.clientWidth) return next;   // узкое окно: редактор скрыт, мерить нечем
+  Object.assign($('textMirror').style, textStyle(next));
+  return { ...next, lines: next.text.split('\n').flatMap(wrapParagraph) };
+}
+
+function wrapParagraph(text) {
+  if (!text) return [''];
+  const mirror = $('textMirror');
+  mirror.textContent = text;
+  const range = document.createRange();
+  const lineHeight = parseFloat(mirror.style.fontSize) * TEXT_LINE;
+
+  const starts = [0];
+  let top = null;
+  let index = 0;
+  for (const char of text) {
+    range.setStart(mirror.firstChild, index);
+    range.setEnd(mirror.firstChild, index + char.length);
+    // На стыке строк бывают лишние пустые прямоугольники, а у пробелов в конце строки нет ширины.
+    const rect = [...range.getClientRects()].find(({ width }) => width > 0);
+    if (rect) {
+      top ??= rect.top;
+      if (rect.top - top > lineHeight / 2) {
+        starts.push(index);
+        top = rect.top;
+      }
+    }
+    index += char.length;
+  }
+  return starts.map((start, i) => text.slice(start, starts[i + 1]));
+}
+
+// Общий стиль textarea и её двойника.
+const textStyle = ({ w, size }) => ({
+  width: `${w * view.scale}px`,
+  font: fontOf(size * view.scale),
+  lineHeight: TEXT_LINE,   // после font: он сбрасывает высоту строки
+});
+
+// Отсекаем отрезок сторонами рамки (алгоритм Лянга-Барски): если что-то осталось, он её задевает.
+function segmentCrosses({ x, y, w, h }, a, b) {
+  let from = 0;
+  let to = 1;
+  const sides = [
+    [a.x - b.x, a.x - x],
+    [b.x - a.x, x + w - a.x],
+    [a.y - b.y, a.y - y],
+    [b.y - a.y, y + h - a.y],
+  ];
+  for (const [step, room] of sides) {
+    if (step < 0) from = Math.max(from, room / step);
+    else if (step > 0) to = Math.min(to, room / step);
+    else if (room < 0) return false;
+  }
+  return from <= to;
+}
+
+// original - готовая надпись, которую правят; у новой его нет.
+function openEditor(item, original = null) {
+  typing = { before: state, original, item };
+  if (original) {
+    state = filterMarks(state, mark => mark !== original);   // вместо неё на экране textarea
+    controls.elements.textColor.value = original.color;
+    controls.elements.textSize.value = original.size * fitScale();
+  }
+  editor.value = item.text;
+  editor.hidden = false;
+  placeEditor();
+  editor.focus({ preventScroll: true });
+  refresh();
+}
+
+function placeEditor() {
+  const { x, y, h } = textBox(typing.item);
+  Object.assign(editor.style, textStyle(typing.item), {
+    left: `${view.x + x * view.scale}px`,
+    top: `${view.y + y * view.scale}px`,
+    height: `${h * view.scale}px`,
+    color: typing.item.color,
+  });
+}
+
+// Цвет и размер меняются прямо во время набора.
+function restyleText(inputName) {
+  if (!typing) return;
+  if (inputName === 'textSize') typing.item = layoutText({ ...typing.item, size: brushSize('textSize') });
+  if (inputName === 'textColor') typing.item = { ...typing.item, color: controls.elements.textColor.value };
+}
+
+function closeEditor() {
+  if (typing) drag = null;   // вдруг область ещё тянут за ручку
+  typing = null;
+  editor.hidden = true;
+}
+
+function cancelText() {
+  state = typing.before;
+  closeEditor();
+  refresh();
+}
+
+// Пустая надпись исчезает, а нетронутая не попадает в историю.
+function finishText() {
+  if (!typing) return;
+  const { before, original, item } = typing;
+  const next = layoutText({ ...item, text: item.text.trimEnd() });
+  const isSame = original
+    && ['text', 'x', 'y', 'w', 'h', 'size', 'color'].every(key => next[key] === original[key]);
+  closeEditor();
+
+  if (isSame) state = before;
+  else if (next.text) state = { ...state, strokes: [...state.strokes, next] };
+
+  if (state === before) refresh();
+  else commit(before);
+}
+
+function deleteTextUnderCursor() {
+  const text = hover && textAt(toImagePoint(hover));
+  if (!text) return;
+  const before = state;
+  state = filterMarks(before, mark => mark !== text);
+  commit(before);
+}
+
 /* ---------- Настройки ---------- */
 
 // Инструмент и его параметры переживают перезагрузку. Имена совпадают с name полей формы.
 const SETTINGS_KEY = 'settings';
-const settingNames = ['tool', 'shape', 'dim', 'penColor', 'penSize', 'eraserSize', 'eraseDim'];
+const settingNames = [
+  'tool', 'shape', 'dim', 'penColor', 'penSize', 'textColor', 'textSize', 'eraserSize', 'eraseDim',
+];
 
 function loadSettings() {
   try {
@@ -715,7 +1007,7 @@ function toggleTheme() {
     // Без хранилища выбор действует до перезагрузки.
   }
   updateThemeButton();
-  redraw();   // рамка фото и фон за «Рамкой» тоже зависят от темы
+  redraw();   // рамка фото и фон в «Обрезке» тоже зависят от темы
 }
 
 function updateThemeButton() {
@@ -813,8 +1105,10 @@ canvas.addEventListener('pointerdown', event => {
   }
 
   const start = toImagePoint(event);
+  // Нажатие мимо ручек открытой области завершает набор.
+  if (typing && !handleAt(textFrame(typing.item), start)) finishText();
   drag = { pointerId: event.pointerId, before: state, start, update: tools[tool()](start, state) };
-  if (!isBoxTool()) state = drag.update(start);   // одиночный клик ручкой ставит точку
+  if (isPaintTool()) state = drag.update(start);   // одиночный клик ручкой ставит точку
   redraw();
 });
 
@@ -850,11 +1144,20 @@ canvas.addEventListener('pointerup', event => {
   const { before, start } = drag;
   drag = null;
   if (state !== before && !isAccidental(start, toImagePoint(event))) {
-    commit(before);
-  } else {
-    state = before;
-    refresh();
+    const drawn = state.strokes.at(-1);
+    if (tool() === 'text' && !drawn.text) {
+      state = before;   // новая область попадёт в историю вместе с текстом
+      openEditor(drawn);
+    } else {
+      commit(before);
+    }
+    return;
   }
+
+  state = before;
+  refresh();
+  const clicked = tool() === 'text' && !typing && textAt(start);
+  if (clicked) openEditor(clicked, clicked);
 });
 
 canvas.addEventListener('pointercancel', event => {
@@ -867,9 +1170,9 @@ canvas.addEventListener('pointerleave', () => {
   redraw();
 });
 
-// Иначе средняя кнопка включает автопрокрутку браузера.
+// Иначе средняя кнопка включает автопрокрутку браузера, а ручки области отбирают у текста клавиатуру.
 canvas.addEventListener('mousedown', event => {
-  if (event.button === 1) event.preventDefault();
+  if (event.button === 1 || typing) event.preventDefault();
 });
 
 // Шаг около 10% от текущего размера: мелкая кисть меняется точно, крупная быстро.
@@ -877,14 +1180,17 @@ function resizeBrush(direction) {
   const input = brushInput();
   const size = Number(input.value);
   input.value = size + direction * Math.max(1, Math.round(size * 0.1));   // границы держит сам ползунок
+  restyleText(input.name);
   saveSettings();
   redraw();
 }
 
 // Колесо меняет размер кисти, Ctrl+колесо масштабирует вид.
 // Щипок на тачпаде браузер тоже присылает как Ctrl+колесо, только мелкими шагами.
+// Слушаем весь stage, чтобы колесо работало и над полем, где набирают надпись.
 let brushScroll = 0;
-canvas.addEventListener('wheel', event => {
+stage.addEventListener('wheel', event => {
+  if (!image) return;
   event.preventDefault();
   const delta = event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 33 : 1);
 
@@ -912,7 +1218,23 @@ canvas.addEventListener('wheel', event => {
 
 controls.addEventListener('submit', event => event.preventDefault());
 controls.addEventListener('input', event => {
-  if (event.target !== $('file')) refresh();
+  if (event.target === $('file')) return;
+  if (event.target.name === 'tool') finishText();
+  restyleText(event.target.name);
+  refresh();
+});
+
+// Кнопки и ползунки не должны отбирать у набираемой надписи клавиатуру.
+controls.addEventListener('mousedown', event => {
+  if (typing && event.target.closest('button')) event.preventDefault();
+});
+controls.addEventListener('change', event => {
+  if (typing && event.target !== $('file')) editor.focus({ preventScroll: true });
+});
+
+editor.addEventListener('input', () => {
+  typing.item = layoutText({ ...typing.item, text: editor.value });
+  redraw();
 });
 
 $('file').addEventListener('change', event => {
@@ -958,6 +1280,8 @@ document.addEventListener('keydown', event => {
     return;
   }
 
+  if (typing && !isShortcutWhileTyping(event)) return;
+
   // Пробел перехватываем только над картинкой, чтобы кнопки по-прежнему нажимались с клавиатуры.
   if (event.code === 'Space' && (hover || spaceHeld)) {
     event.preventDefault();
@@ -965,7 +1289,7 @@ document.addEventListener('keydown', event => {
     return;
   }
 
-  // Enter: «Рамка» возвращает к прежнему инструменту, «Акцент» переходит к ручке.
+  // Enter: «Обрезка» возвращает к прежнему инструменту, «Акцент» переходит к ручке.
   if (event.key === 'Enter' && isBoxTool() && image && !drag) {
     event.preventDefault();
     if (event.repeat) return;   // иначе зажатый Enter проскочит сразу несколько инструментов
@@ -985,7 +1309,9 @@ document.addEventListener('keydown', event => {
 
   if (resetKeys.includes(event.key) && !hasModifier && !event.repeat && image && !drag && !pan) {
     event.preventDefault();
-    location.reload();
+    // С «Текстом» картинку не сбрасываем: Backspace легко нажать по привычке сразу после набора.
+    if (tool() === 'text') deleteTextUnderCursor();
+    else location.reload();
     return;
   }
 
@@ -1005,6 +1331,21 @@ document.addEventListener('keydown', event => {
   }
 });
 
+// Пока набирают надпись, клавиши принадлежат ей. Нам остаются Enter, Esc, масштаб
+// и Ctrl+C, если в надписи ничего не выделено. true - клавишу обрабатываем как обычно.
+function isShortcutWhileTyping(event) {
+  if (event.isComposing) return false;
+  if (event.key === 'Escape' || (event.key === 'Enter' && !event.shiftKey && event.target === editor)) {
+    event.preventDefault();
+    if (event.key === 'Escape') cancelText();
+    else finishText();
+    return false;
+  }
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) return false;
+  const copiesImage = event.code === 'KeyC' && editor.selectionStart === editor.selectionEnd;
+  return copiesImage || Object.hasOwn(zoomKeys, event.code);
+}
+
 document.addEventListener('keyup', event => {
   if (event.code !== 'Space' || !spaceHeld) return;
   event.preventDefault();
@@ -1019,6 +1360,7 @@ function setSpaceHeld(value) {
 }
 
 document.addEventListener('paste', event => {
+  if (event.target === editor && event.clipboardData.types.includes('text/plain')) return;
   event.preventDefault();
   openFrom(event.clipboardData, 'В буфере обмена нет картинки.');
 });

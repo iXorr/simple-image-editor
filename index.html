@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Простой онлайн-редактор скриншотов и фотографий — бесплатно</title>
   <meta name="description" content="Бесплатный онлайн-редактор изображений: вставьте скриншот через Ctrl+V, выделите главное затемнением, обрежьте, добавьте пометки и скопируйте результат. Без регистрации.">
-  <meta name="keywords" content="онлайн-редактор, онлайн-редактор фотографий, онлайн-редактор изображений, редактор скриншотов, простой редактор скриншотов, лёгкий редактор скриншотов, бесплатный редактор, редактор скриншотов онлайн, обрезать скриншот онлайн, выделить область на скриншоте, затемнить фон на фото, рисовать на скриншоте, редактор фото без регистрации">
+  <meta name="keywords" content="онлайн-редактор, онлайн-редактор фотографий, онлайн-редактор изображений, редактор скриншотов, простой редактор скриншотов, лёгкий редактор скриншотов, бесплатный редактор, редактор скриншотов онлайн, обрезать скриншот онлайн, выделить область на скриншоте, затемнить фон на фото, рисовать на скриншоте, добавить текст на скриншот, редактор фото без регистрации">
   <meta name="theme-color" content="#ffffff">
   <link rel="canonical" href="https://ixorr.github.io/simple-image-editor/">
   <meta name="google-site-verification" content="2dZGW3d9MbTHzelUHDY2uQW98LMiYcs7683xrMbiQi8">
+  <meta name="yandex-verification" content="b8c1e539007f6b94">
 
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://ixorr.github.io/simple-image-editor/">
@@ -39,6 +40,7 @@
       "Вставка изображения через Ctrl+V",
       "Затемнение вокруг выбранной области",
       "Рисование ручкой и ластик",
+      "Добавление текста на изображение",
       "Обрезка изображения рамкой",
       "Копирование результата и скачивание в PNG"
     ]
@@ -84,6 +86,12 @@
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 17 1-4L14 3l3 3L7 16l-4 1ZM12 5l3 3"/></svg>
           Ручка
         </label>
+        <label data-tip="Подписать"
+          data-coach="Выделите область и печатайте&#10;Размер: колесо мыши">
+          <input type="radio" name="tool" value="text">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6V3.5h12V6M10 3.5v13M7.5 16.5h5"/></svg>
+          Текст
+        </label>
         <label data-tip="Стирать"
           data-coach="Толщина: колесо мыши">
           <input type="radio" name="tool" value="eraser">
@@ -94,7 +102,7 @@
           data-coach="Выделите нужное и нажмите Enter">
           <input type="radio" name="tool" value="crop">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 2v12h12M2 6h12v12"/></svg>
-          Рамка
+          Обрезка
         </label>
         <label data-tip="Двигать. Или пробел"
           data-coach="Масштабирование: Ctrl + колесо мыши&#10;Перемещение: ЛКМ или СКМ">
@@ -132,14 +140,21 @@
         <label class="field" data-tip="Колесо мыши">Толщина <input type="range" name="penSize" min="1" max="40" value="5"></label>
       </div>
 
+      <div class="options" data-for="text" hidden>
+        <label class="field" data-tip="Цвет текста">Цвет <input type="color" name="textColor" value="#ff3b30"></label>
+        <label class="field" data-tip="Колесо мыши">Размер <input type="range" name="textSize" min="10" max="150" value="28"></label>
+        <span class="field"><kbd>Enter</kbd> готово</span>
+        <span class="field"><kbd>Shift+Enter</kbd> новая строка</span>
+      </div>
+
       <div class="options" data-for="eraser" hidden>
         <label class="field" data-tip="Колесо мыши">Размер <input type="range" name="eraserSize" min="5" max="150" value="30"></label>
-        <label class="field" data-tip="Без галочки: только линии"><input type="checkbox" name="eraseDim"> Стирать и затемнение</label>
+        <label class="field" data-tip="Без галочки: линии и текст"><input type="checkbox" name="eraseDim"> Стирать и затемнение</label>
       </div>
 
       <div class="options" data-for="crop" hidden>
         <span class="field">Итоговое изображение <output id="cropSize" class="crop-size"></output></span>
-        <button type="button" id="clearCrop" class="button" data-tip="Вернуть всю картинку">Сбросить рамку</button>
+        <button type="button" id="clearCrop" class="button" data-tip="Вернуть всю картинку">Сбросить обрезку</button>
         <span class="field"><kbd>Enter</kbd> применить</span>
       </div>
 
@@ -161,6 +176,8 @@
       <span>Ещё можно перетащить файл сюда или кликнуть и выбрать его</span>
     </label>
     <canvas id="canvas" hidden></canvas>
+    <textarea id="textEditor" class="text-editor" aria-label="Текст на картинке" spellcheck="false" autocomplete="off" hidden></textarea>
+    <div id="textMirror" class="text-editor text-mirror" aria-hidden="true"></div>
     <p id="message" class="message" role="alert" hidden></p>
   </main>
 
@@ -179,20 +196,20 @@
       <dt><kbd>Ctrl</kbd> + <kbd>V</kbd></dt><dd>вставить картинку</dd>
       <dt><kbd>Ctrl</kbd> + <kbd>C</kbd></dt><dd>скопировать результат</dd>
       <dt><kbd>Ctrl</kbd> + <kbd>Z</kbd></dt><dd>отменить действие</dd>
-      <dt>Колесо</dt><dd>размер ручки или ластика</dd>
+      <dt>Колесо</dt><dd>размер ручки, текста или ластика</dd>
       <dt><kbd>Ctrl</kbd> + колесо</dt><dd>приблизить или отдалить</dd>
       <dt><kbd>Ctrl</kbd> + <kbd>0</kbd></dt><dd>вписать в окно</dd>
       <dt><kbd>Пробел</kbd></dt><dd>зажать и двигать картинку</dd>
-      <dt><kbd>Enter</kbd></dt><dd>применить рамку или акцент</dd>
+      <dt><kbd>Enter</kbd></dt><dd>применить обрезку, акцент или текст</dd>
       <dt><kbd>Esc</kbd></dt><dd>сбросить действие инструмента</dd>
-      <dt><kbd>Del</kbd> или <kbd>Backspace</kbd></dt><dd>сбросить картинку</dd>
+      <dt><kbd>Del</kbd> или <kbd>Backspace</kbd></dt><dd>сбросить картинку, а в «Тексте» удалить надпись под курсором</dd>
     </dl>
 
     <h2>Что умеет редактор</h2>
     <ul class="cards">
       <li><h3>Акцент</h3><p>Затемняет всё вокруг выбранной области, чтобы взгляд сразу падал на главное.</p></li>
-      <li><h3>Ручка и ластик</h3><p>Пометки любого цвета и толщины. Ластик убирает их, а само изображение не трогает.</p></li>
-      <li><h3>Рамка</h3><p>Обрезает скриншот или фотографию до нужной части.</p></li>
+      <li><h3>Ручка, текст и ластик</h3><p>Пометки и надписи любого цвета и размера. Ластик убирает их, а само изображение не трогает.</p></li>
+      <li><h3>Обрезка</h3><p>Оставляет от скриншота или фотографии только нужную часть.</p></li>
       <li><h3>Вставил и скопировал</h3><p>Картинка попадает в редактор по Ctrl+V и копируется обратно по Ctrl+C. Можно скачать её в PNG.</p></li>
     </ul>
   </dialog>
