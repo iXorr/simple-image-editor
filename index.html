@@ -69,13 +69,10 @@
 
   <form id="controls" class="toolbar" autocomplete="off">
     <div class="row">
-      <div class="files">
-        <label class="button" data-tip="Быстрее через Ctrl+V">
-          <input type="file" id="file" accept="image/*" class="hidden-input">
-          Открыть файл
-        </label>
-        <button type="button" id="blank" class="button" data-tip="Белый холст 1000 × 750">Создать холст</button>
-      </div>
+      <label class="button" data-tip="Быстрее через Ctrl+V">
+        <input type="file" id="file" accept="image/*" class="hidden-input">
+        Открыть файл
+      </label>
 
       <div class="segmented" role="radiogroup" aria-label="Инструмент">
         <label data-tip="Затемнить фон"
@@ -176,10 +173,18 @@
   </form>
 
   <main id="stage" class="stage">
-    <label id="empty" class="empty" for="file">
-      <strong>Нажмите <kbd>Ctrl</kbd> + <kbd>V</kbd>, чтобы вставить картинку</strong>
-      <span>Ещё можно перетащить файл сюда или кликнуть и выбрать его</span>
-    </label>
+    <div id="empty" class="start">
+      <label class="empty" for="file">
+        <strong>Нажмите <kbd>Ctrl</kbd> + <kbd>V</kbd>, чтобы вставить картинку</strong>
+        <span>Ещё можно перетащить файл сюда или кликнуть и выбрать его</span>
+      </label>
+      <span class="start-or">или</span>
+      <button type="button" id="blank" class="button blank">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4" width="15" height="12" rx="1.5"/><path d="M10 7.5v5M7.5 10h5"/></svg>
+        Создать холст
+        <span class="blank-size">1000 × 750</span>
+      </button>
+    </div>
     <canvas id="canvas" hidden></canvas>
     <textarea id="textEditor" class="text-editor" aria-label="Текст на картинке" spellcheck="false" autocomplete="off" hidden></textarea>
     <div id="textMirror" class="text-editor text-mirror" aria-hidden="true"></div>

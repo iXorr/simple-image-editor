@@ -83,11 +83,6 @@ body {
   margin-left: auto;
 }
 
-.files {
-  display: flex;
-  gap: 8px;
-}
-
 .button {
   display: inline-flex;
   align-items: center;
@@ -156,7 +151,8 @@ body {
 }
 
 .segmented svg,
-.icon-button svg {
+.icon-button svg,
+.blank svg {
   width: 18px;
   height: 18px;
   fill: none;
@@ -274,6 +270,48 @@ canvas {
   pointer-events: none;
 }
 
+.start {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  width: 100%;
+}
+
+.start-or {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: min(560px, calc(100% - 32px));
+  color: var(--muted);
+}
+
+.start-or::before,
+.start-or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--dash);
+}
+
+.blank {
+  gap: 10px;
+  height: 48px;
+  padding: 0 22px;
+  font-size: 16px;
+  font-weight: 600;
+  border-radius: 10px;
+}
+
+.blank:hover { border-color: var(--accent); }
+
+.blank svg { color: var(--accent); }
+
+.blank-size {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
 .empty {
   display: grid;
   gap: 12px;
@@ -373,7 +411,7 @@ canvas {
 }
 
 /* Крайние кнопки: подсказка не должна вылезать за окно. */
-.files > label[data-tip]::after {
+.row > .button[data-tip]::after {
   left: 0;
   translate: none;
 }
@@ -537,17 +575,11 @@ canvas {
 }
 
 /* Пока окно неширокое, панель плотнее и без иконок: иначе кнопки справа уходят на вторую строку */
-@media (width < 1300px) {
-  .row { column-gap: 8px; }
-  .button:not(.icon-button) { padding: 0 10px; }
-  [aria-label="Инструмент"] svg { display: none; }
-  [aria-label="Инструмент"] label { padding: 0 8px; }
-}
-
-@media (width < 1140px) {
-  .button:not(.icon-button) { padding: 0 8px; }
-  [aria-label="Инструмент"] label { padding: 0 7px; }
+@media (width < 1170px) {
+  .toolbar .button:not(.icon-button) { padding: 0 10px; }
   .field input[type="range"] { width: 90px; }
+  [aria-label="Инструмент"] svg { display: none; }
+  [aria-label="Инструмент"] label { padding: 0 10px; }
   [data-for="focus"] > span { display: none; }   /* «Enter дальше» есть и в справке */
 }
 
