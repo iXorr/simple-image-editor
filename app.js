@@ -29,6 +29,7 @@ let unsaved = false;
 let drag = null;          // { pointerId, before, start, update } во время рисования
 let pan = null;           // { pointerId, clientX, clientY } во время перемещения по картинке
 let spaceHeld = false;
+let ctrlHeld = false;     // именно клавиша: щипок на тачпаде тоже приходит с event.ctrlKey
 let hover = null;         // { clientX, clientY } курсора над холстом
 
 // scale - экранных пикселей на пиксель фото; x, y - левый верхний угол фото внутри stage.
@@ -209,7 +210,7 @@ function paintStroke(target, { points, size, color, erase }) {
   target.restore();
 }
 
-// Рамки и кружок ластика: видны только на экране, в файл не попадают.
+// Рамки и кружок кисти: видны только на экране, в файл не попадают.
 function paintGuides() {
   const px = screenPixel();
   const shown = visibleFrame();
@@ -246,9 +247,9 @@ function paintGuides() {
     paintHandles(state.area);
   }
 
-  if (tool() === 'eraser' && hover && !pan && !spaceHeld) {
+  if (brushInput() && hover && !pan && !spaceHeld) {
     const { x, y } = toImagePoint(hover);
-    const radius = brushSize('eraserSize') / 2;
+    const radius = brushSize(brushInput().name) / 2;
     for (const [color, offset] of [['#000', 0], ['#fff', 1.5 * px]]) {
       ctx.lineWidth = 1.5 * px;
       ctx.strokeStyle = color;
@@ -394,6 +395,10 @@ const currentCrop = () => state.crop ?? fullFrame();
 
 // Часть фото на экране: «Рамке» нужно всё фото, остальным инструментам только итоговое изображение.
 const visibleFrame = () => tool() === 'crop' ? fullFrame() : currentCrop();
+
+// Ползунок размера у ручки и ластика; у остальных инструментов его нет.
+const brushInputs = { pen: controls.elements.penSize, eraser: controls.elements.eraserSize };
+const brushInput = () => brushInputs[tool()];
 
 const isBoxTool = () => tool() === 'focus' || tool() === 'crop';
 
@@ -604,7 +609,7 @@ canvas.addEventListener('pointermove', event => {
   }
   if (drag) state = drag.update(toImagePoint(event));
   else updateCursor();
-  if (drag || tool() === 'eraser') redraw();
+  if (drag || brushInput()) redraw();
 });
 
 function endPan(event) {
@@ -646,8 +651,21 @@ canvas.addEventListener('mousedown', event => {
   if (event.button === 1) event.preventDefault();
 });
 
+// Шаг около 10% от текущего размера: мелкая кисть меняется точно, крупная быстро.
+function resizeBrush(direction) {
+  const input = brushInput();
+  const size = Number(input.value);
+  input.value = size + direction * Math.max(1, Math.round(size * 0.1));   // границы держит сам ползунок
+  redraw();
+}
+
 canvas.addEventListener('wheel', event => {
   event.preventDefault();
+  if (event.ctrlKey && ctrlHeld && brushInput()) {
+    if (!drag) resizeBrush(-Math.sign(event.deltaY));
+    return;
+  }
+
   const delta = event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 33 : 1);
   // Щипок на тачпаде приходит как Ctrl+колесо с маленькими шагами.
   const speed = event.ctrlKey && Math.abs(delta) < 50 ? 0.01 : 0.002;
@@ -696,6 +714,8 @@ const zoomKeys = {
 };
 
 document.addEventListener('keydown', event => {
+  ctrlHeld = event.ctrlKey;
+
   // Пробел перехватываем только над картинкой, чтобы кнопки по-прежнему нажимались с клавиатуры.
   if (event.code === 'Space' && (hover || spaceHeld)) {
     event.preventDefault();
@@ -727,11 +747,15 @@ document.addEventListener('keydown', event => {
 });
 
 document.addEventListener('keyup', event => {
+  ctrlHeld = event.ctrlKey;
   if (event.code !== 'Space' || !spaceHeld) return;
   event.preventDefault();
   setSpaceHeld(false);
 });
-window.addEventListener('blur', () => setSpaceHeld(false));
+window.addEventListener('blur', () => {
+  ctrlHeld = false;
+  setSpaceHeld(false);
+});
 
 function setSpaceHeld(value) {
   spaceHeld = value;
