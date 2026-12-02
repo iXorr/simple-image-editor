@@ -68,11 +68,14 @@ async function openFile(file) {
   drag = null;
   pan = null;
   hover = null;
-  view.fit = true;
   showMessage('');
   $('help').close();
   $('empty').hidden = true;
   canvas.hidden = false;
+
+  // Зум и положение остаются от прошлой картинки: запоминаем кадр, чтобы refresh не вписал её заново.
+  shownFrame = JSON.stringify(visibleFrame());
+  if (!view.fit) view.scale = clamp(view.scale, minScale(), MAX_ZOOM);
   resizeCanvas();
   refresh();
 }
@@ -307,13 +310,18 @@ function redraw() {
 
 /* ---------- Масштаб и положение вида ---------- */
 
+// Целую картинку не растягиваем больше 100%, а вырезанную рамкой часть - на весь экран.
 function fitScale() {
   const { w, h } = visibleFrame();
+  const isCropped = state.crop !== null && tool() !== 'crop';
   return Math.max(0.01, Math.min(
     (stage.clientWidth - STAGE_PADDING * 2) / w,
     (stage.clientHeight - STAGE_PADDING * 2) / h,
-    1));
+    isCropped ? MAX_ZOOM : 1));
 }
+
+// От растянутой картинки тоже должно быть можно отдалиться до 100% и дальше.
+const minScale = () => Math.min(fitScale(), 1) / 4;
 
 function setView({ scale, x, y, fit = false }) {
   const shown = visibleFrame();
@@ -342,7 +350,7 @@ function fitView() {
 
 // Точка под anchor остаётся на месте; по умолчанию это центр окна.
 function zoomTo(scale, anchor = { x: stage.clientWidth / 2, y: stage.clientHeight / 2 }) {
-  const next = clamp(scale, fitScale() / 4, MAX_ZOOM);
+  const next = clamp(scale, minScale(), MAX_ZOOM);
   const ratio = next / view.scale;
   setView({
     scale: next,
@@ -619,6 +627,7 @@ function refresh() {
       fitView();
     }
   }
+  saveSettings();
   updateCoach();
   updateCursor();
   redraw();
@@ -638,6 +647,57 @@ function updateCursor() {
     cursor = handleAt(box, p)?.cursor ?? (canMove(box, p) ? 'move' : 'crosshair');
   }
   canvas.style.cursor = cursor;
+}
+
+/* ---------- Настройки ---------- */
+
+// Инструмент и его параметры переживают перезагрузку. Имена совпадают с name полей формы.
+const SETTINGS_KEY = 'settings';
+const settingNames = ['tool', 'shape', 'dim', 'penColor', 'penSize', 'eraserSize', 'eraseDim'];
+
+function loadSettings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY)) ?? {};
+    for (const name of settingNames) {
+      if (!(name in saved)) continue;
+      const field = controls.elements[name];
+      if (field.type === 'checkbox') field.checked = saved[name];
+      else field.value = saved[name];
+    }
+  } catch {
+    // Хранилище недоступно или в нём мусор: остаются значения из разметки.
+  }
+}
+
+function saveSettings() {
+  const settings = Object.fromEntries(settingNames.map(name => {
+    const field = controls.elements[name];
+    return [name, field.type === 'checkbox' ? field.checked : field.value];
+  }));
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // Без хранилища настройки действуют до перезагрузки.
+  }
+}
+
+const VIEW_KEY = 'view';
+
+function loadView() {
+  try {
+    const { scale, x, y, fit } = JSON.parse(localStorage.getItem(VIEW_KEY));
+    if ([scale, x, y].every(Number.isFinite) && scale > 0) view = { scale, x, y, fit: fit === true };
+  } catch {
+    // Ничего не сохранено: картинка впишется в окно.
+  }
+}
+
+function saveView() {
+  try {
+    localStorage.setItem(VIEW_KEY, JSON.stringify(view));
+  } catch {
+    // Без хранилища вид сохраняется только до перезагрузки.
+  }
 }
 
 /* ---------- Тема ---------- */
@@ -765,7 +825,10 @@ canvas.addEventListener('pointermove', event => {
   if (pan) {
     const { clientX, clientY } = pan;
     Object.assign(pan, hover);
+    const before = view;
     setView({ ...view, fit: false, x: view.x + hover.clientX - clientX, y: view.y + hover.clientY - clientY });
+    // Картинка помещается целиком и никуда не сдвинулась: вид остаётся вписанным.
+    if (Math.abs(view.x - before.x) < 0.5 && Math.abs(view.y - before.y) < 0.5) view.fit = before.fit;
     return;
   }
   if (drag) state = drag.update(toImagePoint(event));
@@ -814,6 +877,7 @@ function resizeBrush(direction) {
   const input = brushInput();
   const size = Number(input.value);
   input.value = size + direction * Math.max(1, Math.round(size * 0.1));   // границы держит сам ползунок
+  saveSettings();
   redraw();
 }
 
@@ -972,6 +1036,11 @@ document.addEventListener('drop', event => {
   openFrom(event.dataTransfer, 'Это не картинка.');
 });
 
+// Вид меняется десятки раз в секунду, поэтому пишем его один раз, при уходе со страницы.
+window.addEventListener('pagehide', saveView);
+
 new ResizeObserver(resizeCanvas).observe(stage);
 updateThemeButton();
+loadSettings();
+loadView();
 refresh();
