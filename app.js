@@ -407,6 +407,9 @@ const visibleFrame = () => tool() === 'crop' ? fullFrame() : currentCrop();
 const brushInputs = { pen: controls.elements.penSize, eraser: controls.elements.eraserSize };
 const brushInput = () => brushInputs[tool()];
 
+// Пробел временно включает «Руку» поверх любого инструмента.
+const isHandActive = () => spaceHeld || tool() === 'hand';
+
 const isBoxTool = () => tool() === 'focus' || tool() === 'crop';
 
 // Рамка, которую правит текущий инструмент.
@@ -596,7 +599,7 @@ function updateCursor() {
   let cursor = 'crosshair';
   if (pan) {
     cursor = 'grabbing';
-  } else if (spaceHeld) {
+  } else if (isHandActive()) {
     cursor = 'grab';
   } else if (tool() === 'eraser') {
     cursor = 'none';
@@ -613,7 +616,7 @@ function updateCursor() {
 const cursorOf = ({ clientX, clientY }) => ({ clientX, clientY });
 
 canvas.addEventListener('pointerdown', event => {
-  const wantsPan = event.button === 1 || (event.button === 0 && spaceHeld);
+  const wantsPan = event.button === 1 || (event.button === 0 && isHandActive());
   if (drag || pan || (event.button !== 0 && !wantsPan)) return;
   canvas.setPointerCapture(event.pointerId);
   hover = cursorOf(event);
