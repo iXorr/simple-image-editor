@@ -354,7 +354,8 @@ const zoomIn = () => zoomTo(view.scale * ZOOM_STEP);
 const zoomOut = () => zoomTo(view.scale / ZOOM_STEP);
 
 function resizeCanvas() {
-  if (!image) return;
+  // В узком окне CSS прячет редактор, и размеры stage становятся нулевыми.
+  if (!image || !stage.clientWidth || !stage.clientHeight) return;
   canvas.width = Math.round(stage.clientWidth * devicePixelRatio);
   canvas.height = Math.round(stage.clientHeight * devicePixelRatio);
   if (view.fit) fitView();

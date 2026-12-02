@@ -242,3 +242,27 @@ canvas {
 }
 
 .message.error { background: #a32018; }
+
+/* Заглушка для узких экранов: телефоны, планшеты */
+
+.unsupported { display: none; }
+
+@media (width < 1000px) {
+  body > :not(.unsupported) { display: none !important; }
+
+  .unsupported {
+    display: grid;
+    gap: 12px;
+    max-width: 420px;
+    margin: auto;
+    padding: 24px;
+    text-align: center;
+    color: var(--muted);
+  }
+
+  .unsupported strong {
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+}
