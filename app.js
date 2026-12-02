@@ -12,6 +12,7 @@ const layer = document.createElement('canvas');
 
 const STAGE_PADDING = 24;
 const HANDLE_SIZE = 10;   // экранные пиксели
+const EDGE_GRIP = 8;      // экранные пиксели: насколько близко к границе её можно схватить
 const MIN_DRAG = 5;       // экранные пиксели: область меньше считаем случайным кликом
 const MAX_ZOOM = 16;
 const ZOOM_STEP = 1.25;
@@ -244,6 +245,12 @@ function paintGuides() {
     addAreaPath(ctx, state.area);
     ctx.stroke();
     ctx.setLineDash([]);
+    if (controls.elements.shape.value === 'ellipse') {
+      // Границы овала - это прямоугольник вокруг него: показываем, за что тянуть.
+      ctx.lineWidth = px;
+      ctx.strokeStyle = 'rgb(255 255 255 / 45%)';
+      ctx.strokeRect(state.area.x, state.area.y, state.area.w, state.area.h);
+    }
     paintHandles(state.area);
   }
 
@@ -409,6 +416,7 @@ function activeBox() {
 }
 
 // Восемь ручек: углы тянут обе стороны, середины сторон только одну.
+// Порядок важен для handleAt: сначала четыре угла, потом верх, низ, лево, право.
 function handles({ x, y, w, h }) {
   const right = x + w;
   const bottom = y + h;
@@ -427,8 +435,28 @@ function handles({ x, y, w, h }) {
   ];
 }
 
-const handleAt = (box, p) => box
-  && handles(box).find(({ point }) => distance(point, p) <= HANDLE_SIZE * 1.2 * screenPixel());
+function handleAt(box, p) {
+  if (!box) return null;
+  const px = screenPixel();
+  const all = handles(box);
+  const exact = all.find(({ point }) => distance(point, p) <= HANDLE_SIZE * 1.2 * px);
+  if (exact) return exact;
+
+  // Границу можно тянуть за любое место. У маленькой рамки зона захвата уже,
+  // чтобы внутри осталось за что её двигать.
+  const [top, bottom, left, right] = all.slice(4);
+  const gripX = Math.min(EDGE_GRIP * px, box.w / 4);
+  const gripY = Math.min(EDGE_GRIP * px, box.h / 4);
+  if (p.x >= box.x && p.x <= box.x + box.w) {
+    if (Math.abs(p.y - top.point.y) <= gripY) return top;
+    if (Math.abs(p.y - bottom.point.y) <= gripY) return bottom;
+  }
+  if (p.y >= box.y && p.y <= box.y + box.h) {
+    if (Math.abs(p.x - left.point.x) <= gripX) return left;
+    if (Math.abs(p.x - right.point.x) <= gripX) return right;
+  }
+  return null;
+}
 
 const contains = (box, p) =>
   p.x >= box.x && p.x <= box.x + box.w && p.y >= box.y && p.y <= box.y + box.h;
@@ -471,7 +499,12 @@ function startEraser(start, before) {
 // Правка готовой рамки: тянем за ручку или двигаем целиком. null - попали мимо.
 function editBox(start, box) {
   const handle = handleAt(box, start);
-  if (handle) return p => handle.resize(clampToFrame(p));
+  if (handle) {
+    // Сохраняем отступ курсора от границы, чтобы она не прыгала в момент захвата.
+    const dx = handle.point.x - start.x;
+    const dy = handle.point.y - start.y;
+    return p => handle.resize(clampToFrame({ x: p.x + dx, y: p.y + dy }));
+  }
   if (!canMove(box, start)) return null;
   return p => ({
     x: clamp(box.x + p.x - start.x, 0, image.naturalWidth - box.w),
