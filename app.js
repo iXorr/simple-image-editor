@@ -30,7 +30,6 @@ let unsaved = false;
 let drag = null;          // { pointerId, before, start, update } во время рисования
 let pan = null;           // { pointerId, clientX, clientY } во время перемещения по картинке
 let spaceHeld = false;
-let ctrlHeld = false;     // именно клавиша: щипок на тачпаде тоже приходит с event.ctrlKey
 let hover = null;         // { clientX, clientY } курсора над холстом
 
 // scale - экранных пикселей на пиксель фото; x, y - левый верхний угол фото внутри stage.
@@ -695,16 +694,24 @@ function resizeBrush(direction) {
   redraw();
 }
 
+// Колесо меняет размер кисти, Ctrl+колесо масштабирует вид.
+// Щипок на тачпаде браузер тоже присылает как Ctrl+колесо, только мелкими шагами.
+let brushScroll = 0;
 canvas.addEventListener('wheel', event => {
   event.preventDefault();
-  if (event.ctrlKey && ctrlHeld && brushInput()) {
-    if (!drag) resizeBrush(-Math.sign(event.deltaY));
+  const delta = event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 33 : 1);
+
+  if (!event.ctrlKey) {
+    if (!brushInput() || drag) return;
+    // Копим мелкие шаги тачпада, иначе размер улетает за одно движение.
+    brushScroll += delta;
+    if (Math.abs(brushScroll) < 30) return;
+    resizeBrush(-Math.sign(brushScroll));
+    brushScroll = 0;
     return;
   }
 
-  const delta = event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 33 : 1);
-  // Щипок на тачпаде приходит как Ctrl+колесо с маленькими шагами.
-  const speed = event.ctrlKey && Math.abs(delta) < 50 ? 0.01 : 0.002;
+  const speed = Math.abs(delta) < 50 ? 0.01 : 0.002;
   const box = canvas.getBoundingClientRect();
   hover = cursorOf(event);
   zoomTo(view.scale * Math.exp(-delta * speed),
@@ -750,8 +757,6 @@ const zoomKeys = {
 };
 
 document.addEventListener('keydown', event => {
-  ctrlHeld = event.ctrlKey;
-
   // Пробел перехватываем только над картинкой, чтобы кнопки по-прежнему нажимались с клавиатуры.
   if (event.code === 'Space' && (hover || spaceHeld)) {
     event.preventDefault();
@@ -783,15 +788,11 @@ document.addEventListener('keydown', event => {
 });
 
 document.addEventListener('keyup', event => {
-  ctrlHeld = event.ctrlKey;
   if (event.code !== 'Space' || !spaceHeld) return;
   event.preventDefault();
   setSpaceHeld(false);
 });
-window.addEventListener('blur', () => {
-  ctrlHeld = false;
-  setSpaceHeld(false);
-});
+window.addEventListener('blur', () => setSpaceHeld(false));
 
 function setSpaceHeld(value) {
   spaceHeld = value;
